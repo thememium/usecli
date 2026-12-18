@@ -240,7 +240,9 @@ choices = await Menu.multi_select_async(["one", "two", "three"])
 
 `Prompt.ask_async` and `Confirm.ask_async` support the same options as `ask`
 (types, choices, password, mask, single-key). The raw Rich prompt classes in
-`usecli.rich` also expose `ask_async`.
+`usecli.rich` also expose `ask_async`. Menus keep the title and selected
+item(s) printed after they close; pass `show_title=False` and/or
+`show_selection=False` to hide either.
 
 Rich renderables are re-exported, so commands never import `rich` directly:
 
