@@ -30,7 +30,10 @@ from rich.text import Text
 
 from usecli.cli.config.colors import COLOR
 from usecli.cli.core.runtime import NonInteractiveError, is_json_mode
-from usecli.cli.utils.interactive.prompt_input import install_prompt_input
+from usecli.cli.utils.interactive.prompt_input import (
+    _prompt_kwargs,
+    install_prompt_input,
+)
 
 if TYPE_CHECKING:
     from typing import Any, Literal
@@ -341,6 +344,7 @@ def _ask_masked(
     value = _get_masked_session().prompt(
         ANSI(capture.get()),
         input_processors=[PasswordProcessor(mask)],
+        **_prompt_kwargs(),
     )
     return value if value else default
 
