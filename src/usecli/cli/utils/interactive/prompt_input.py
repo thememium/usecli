@@ -16,6 +16,7 @@ everywhere.
 
 from __future__ import annotations
 
+import asyncio
 import sys
 from typing import Any, TextIO
 
@@ -41,6 +42,21 @@ def _prompt_session() -> Any:
             reserve_space_for_menu=0,
         )
     return _session
+
+
+def _prompt_kwargs() -> dict[str, bool]:
+    """Return prompt_toolkit kwargs for the current execution context.
+
+    prompt_toolkit's blocking ``prompt()`` starts its own event loop with
+    ``asyncio.run()``, which fails inside a running loop. Running the prompt
+    in a worker thread gives it a fresh loop while this thread blocks exactly
+    as it does outside async code.
+    """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return {}
+    return {"in_thread": True}
 
 
 def _is_tty(stream: Any) -> bool:
@@ -91,7 +107,7 @@ def _ask_inline(
     from prompt_toolkit.formatted_text import ANSI
 
     rendered = _render_prompt(console, prompt, markup=markup, emoji=emoji)
-    return _prompt_session().prompt(ANSI(rendered))
+    return _prompt_session().prompt(ANSI(rendered), **_prompt_kwargs())
 
 
 def edit_line(default: str = "") -> str:
@@ -103,7 +119,7 @@ def edit_line(default: str = "") -> str:
     """
     from prompt_toolkit.formatted_text import ANSI
 
-    return _prompt_session().prompt(ANSI(""), default=default)
+    return _prompt_session().prompt(ANSI(""), default=default, **_prompt_kwargs())
 
 
 def install_prompt_input() -> None:
