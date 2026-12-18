@@ -24,6 +24,9 @@ class TestMenuSelect:
             show_title=True,
             show_selection=True,
             selection_prefix="",
+            highlight_style=None,
+            selector_style=None,
+            selector="> ",
         )
 
     @patch("usecli.menu.terminal_menu", return_value=[])
@@ -39,6 +42,9 @@ class TestMenuSelect:
             show_title=False,
             show_selection=False,
             selection_prefix="Selected item: ",
+            highlight_style="bold black on accent",
+            selector_style="bold accent",
+            selector="→ ",
         )
         mock_menu.assert_called_once_with(
             ["option_a"],
@@ -47,6 +53,9 @@ class TestMenuSelect:
             show_title=False,
             show_selection=False,
             selection_prefix="Selected item: ",
+            highlight_style="bold black on accent",
+            selector_style="bold accent",
+            selector="→ ",
         )
 
     @patch("usecli.menu.is_json_mode", return_value=True)
@@ -67,6 +76,9 @@ class TestMenuMultiSelect:
             show_title=True,
             show_selection=True,
             selection_prefix="",
+            highlight_style=None,
+            selector_style=None,
+            selector="> ",
         )
 
     @patch("usecli.menu.terminal_menu", return_value=[])
@@ -82,6 +94,9 @@ class TestMenuMultiSelect:
             show_title=False,
             show_selection=False,
             selection_prefix="Selected: ",
+            highlight_style="bold black on accent",
+            selector_style="bold accent",
+            selector="› ",
         )
         mock_menu.assert_called_once_with(
             ["a", "b"],
@@ -90,6 +105,9 @@ class TestMenuMultiSelect:
             show_title=False,
             show_selection=False,
             selection_prefix="Selected: ",
+            highlight_style="bold black on accent",
+            selector_style="bold accent",
+            selector="› ",
         )
 
     @patch("usecli.menu.is_json_mode", return_value=True)
@@ -113,6 +131,9 @@ class TestMenuAsync:
             show_title=True,
             show_selection=True,
             selection_prefix="",
+            highlight_style=None,
+            selector_style=None,
+            selector="> ",
         )
 
     @patch("usecli.menu.terminal_menu_async", new_callable=AsyncMock)
@@ -130,6 +151,9 @@ class TestMenuAsync:
                 show_title=False,
                 show_selection=False,
                 selection_prefix="Selected item: ",
+                highlight_style="bold black on accent",
+                selector_style="bold accent",
+                selector="→ ",
             )
         )
         mock_menu.assert_awaited_once_with(
@@ -139,6 +163,9 @@ class TestMenuAsync:
             show_title=False,
             show_selection=False,
             selection_prefix="Selected item: ",
+            highlight_style="bold black on accent",
+            selector_style="bold accent",
+            selector="→ ",
         )
 
     @patch("usecli.menu.is_json_mode", return_value=True)
@@ -160,6 +187,9 @@ class TestMenuAsync:
             show_title=True,
             show_selection=True,
             selection_prefix="",
+            highlight_style=None,
+            selector_style=None,
+            selector="> ",
         )
 
     @patch("usecli.menu.terminal_menu_async", new_callable=AsyncMock)
@@ -172,6 +202,9 @@ class TestMenuAsync:
                 show_title=False,
                 show_selection=False,
                 selection_prefix="Selected: ",
+                highlight_style="bold black on accent",
+                selector_style="bold accent",
+                selector="› ",
             )
         )
         mock_menu.assert_awaited_once_with(
@@ -181,6 +214,9 @@ class TestMenuAsync:
             show_title=False,
             show_selection=False,
             selection_prefix="Selected: ",
+            highlight_style="bold black on accent",
+            selector_style="bold accent",
+            selector="› ",
         )
 
     @patch("usecli.menu.is_json_mode", return_value=True)
@@ -223,6 +259,9 @@ def test_sync_and_async_forward_identical_options(method_name):
             "show_title": False,
             "show_selection": False,
             "selection_prefix": "Selected: ",
+            "highlight_style": "bold black on accent",
+            "selector_style": "bold accent",
+            "selector": "→ ",
         }
         sync_method(["a", "b"], **kwargs)
         asyncio.run(async_method(["a", "b"], **kwargs))

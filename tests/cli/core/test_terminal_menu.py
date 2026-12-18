@@ -264,6 +264,7 @@ class TestTerminalMenuMenuConfiguration:
         terminal_menu(["A", "B"])
         call_kwargs = mock_menu_class.call_args.kwargs
 
+        assert call_kwargs["menu_cursor"] == "> "
         assert call_kwargs["menu_cursor_style"] == ("usecli_primary", "bold")
         assert call_kwargs["menu_highlight_style"] == (
             "usecli_bg_primary",
@@ -284,6 +285,49 @@ class TestTerminalMenuMenuConfiguration:
             "bold",
         )
         assert call_kwargs["multi_select_cursor_brackets_style"] == ("usecli_muted",)
+
+    @patch("usecli.cli.utils.interactive.terminal_menu.TerminalMenu")
+    def test_custom_highlight_style_and_selector(self, mock_menu_class):
+        mock_menu_instance = Mock()
+        mock_menu_instance.show.return_value = 0
+        mock_menu_class.return_value = mock_menu_instance
+
+        terminal_menu(
+            ["A", "B"],
+            multi_select=True,
+            highlight_style="bold #112233 on #445566",
+            selector_style="#aabbcc",
+            selector="→ ",
+        )
+        call_kwargs = mock_menu_class.call_args.kwargs
+        assert call_kwargs["menu_cursor"] == "→ "
+        assert (
+            call_kwargs["multi_select_cursor_style"] == call_kwargs["menu_cursor_style"]
+        )
+        selector_name = call_kwargs["menu_cursor_style"][0]
+        highlight_name = call_kwargs["menu_highlight_style"][0]
+        codes = tm._theme_style_codes()
+        assert codes[selector_name] == "\x1b[38;2;170;187;204m"
+        assert codes[highlight_name] == "\x1b[1;38;2;17;34;51;48;2;68;85;102m"
+
+    @patch("usecli.cli.utils.interactive.terminal_menu.TerminalMenu")
+    def test_empty_selector_hides_icon(self, mock_menu_class):
+        mock_menu_instance = Mock()
+        mock_menu_instance.show.return_value = 0
+        mock_menu_class.return_value = mock_menu_instance
+
+        terminal_menu(["A", "B"], selector="")
+        assert mock_menu_class.call_args.kwargs["menu_cursor"] == ""
+
+    def test_style_to_ansi_and_reuse(self):
+        assert tm._style_to_ansi("#112233") == "\x1b[38;2;17;34;51m"
+        assert (
+            tm._style_to_ansi("bold #112233 on #445566")
+            == "\x1b[1;38;2;17;34;51;48;2;68;85;102m"
+        )
+        assert tm._style_to_ansi("accent").startswith("\x1b[")
+        first = tm._custom_style_name("#112233")
+        assert tm._custom_style_name("#112233") == first
 
     @patch("usecli.cli.utils.interactive.terminal_menu.TerminalMenu")
     def test_multi_select_options_configuration(self, mock_menu_class):
@@ -1677,6 +1721,15 @@ class TestSyncAsyncParity:
                     "status_bar": "Enter = select",
                     "clear_menu_on_exit": False,
                     "accept_keys": ("enter", "tab"),
+                },
+            ),
+            (
+                1,
+                ["one", "two"],
+                {
+                    "highlight_style": "bold #112233 on #445566",
+                    "selector_style": "#aabbcc",
+                    "selector": "→ ",
                 },
             ),
         ],
