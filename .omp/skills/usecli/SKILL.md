@@ -181,6 +181,8 @@ if Confirm.ask("Continue?"):
 
 `Prompt.ask(type=...)` accepts `"string"`, `"int"`, or `"float"`. Use `password=True` or `mask="*"` for secrets. Single-key prompts and menus should not be used in JSON mode; usecli raises `NonInteractiveError` and prompts resolve their declared defaults where possible.
 
+In async code use `await Prompt.ask_async(...)`, `await Confirm.ask_async(...)`, `await Menu.select_async(...)`, and `await Menu.multi_select_async(...)` with the same arguments. Rich `Live`, `Status`, and `Progress` support `async with`; `Prompt`/`Confirm` from `usecli.rich` expose `ask_async`; `track_async` and `Progress.track_async` iterate sync or async iterables. Pure renderables such as `Markdown`, `Syntax`, `Table`, and `Tree` are synchronous and work unchanged inside async code.
+
 ## Progress
 
 ```python
@@ -196,7 +198,7 @@ with ProgressBar(total=len(items), description="Processing") as progress:
         progress.advance()
 ```
 
-Progress writes to stderr and is suppressed in JSON mode, with `quiet=True`, or when stderr is not a terminal.
+`Spinner()` accepts no message and renders a blank spinner. In async code use `async with Spinner()` or `async with ProgressBar(...)`; `await` inside the block keeps it rendering. Progress writes to stderr and is suppressed in JSON mode, with `quiet=True`, or when stderr is not a terminal.
 
 ## JSON mode
 

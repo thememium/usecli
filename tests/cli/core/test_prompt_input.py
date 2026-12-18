@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import sys
 from types import SimpleNamespace
@@ -111,6 +112,139 @@ def test_inline_prompt_uses_session(monkeypatch: pytest.MonkeyPatch) -> None:
     console = Console(file=stream)
     assert console.input("[bold]Name[/bold]") == "answer"
     assert "Name" in messages[0].value
+
+
+def test_inline_prompt_runs_in_thread_inside_event_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stream = use_tty(monkeypatch)
+    calls: list[dict[str, Any]] = []
+
+    class FakeSession:
+        def prompt(self, message: Any, **kwargs: Any) -> str:
+            calls.append(kwargs)
+            return "answer"
+
+    monkeypatch.setattr(prompt_input, "_session", FakeSession())
+    prompt_input.install_prompt_input()
+    console = Console(file=stream)
+
+    async def ask() -> str:
+        return console.input("[bold]Name[/bold]")
+
+    assert asyncio.run(ask()) == "answer"
+    assert calls == [{"in_thread": True}]
+
+
+def test_edit_line_runs_in_thread_inside_event_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[dict[str, Any]] = []
+
+    class FakeSession:
+        def prompt(self, message: Any, **kwargs: Any) -> str:
+            calls.append(kwargs)
+            return "edited"
+
+    monkeypatch.setattr(prompt_input, "_session", FakeSession())
+
+    async def edit() -> str:
+        return prompt_input.edit_line("prefill")
+
+    assert asyncio.run(edit()) == "edited"
+    assert calls == [{"default": "prefill", "in_thread": True}]
+
+
+def test_prompt_input_async_uses_session_async(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stream = use_tty(monkeypatch)
+    messages: list[Any] = []
+
+    class FakeSession:
+        async def prompt_async(self, message: Any) -> str:
+            messages.append(message)
+            return "answer"
+
+    monkeypatch.setattr(prompt_input, "_session", FakeSession())
+    console = Console(file=stream)
+
+    assert (
+        asyncio.run(prompt_input.prompt_input_async(console, "[bold]Name[/bold]"))
+        == "answer"
+    )
+    assert "Name" in messages[0].value
+
+
+def test_prompt_input_async_falls_back_for_password() -> None:
+    calls: list[tuple[Any, dict[str, Any]]] = []
+
+    class FakeConsole:
+        def input(self, prompt: Any, **kwargs: Any) -> str:
+            calls.append((prompt, kwargs))
+            return "secret"
+
+    result = asyncio.run(
+        prompt_input.prompt_input_async(FakeConsole(), "Token", password=True)
+    )
+
+    assert result == "secret"
+    assert calls[0][1]["password"] is True
+
+
+def test_prompt_input_async_uses_hidden_prompt_for_password(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stream = use_tty(monkeypatch)
+    calls: list[dict[str, Any]] = []
+
+    class FakeSession:
+        async def prompt_async(self, message: Any, **kwargs: Any) -> str:
+            calls.append(kwargs)
+            return "secret"
+
+    monkeypatch.setattr(prompt_input, "_session", FakeSession())
+    console = Console(file=stream)
+
+    result = asyncio.run(
+        prompt_input.prompt_input_async(console, "Token", password=True)
+    )
+
+    assert result == "secret"
+    assert calls == [{"is_password": True}]
+
+
+def test_edit_line_async_prefills_the_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: dict[str, Any] = {}
+
+    class FakeSession:
+        async def prompt_async(self, message: Any, *, default: str = "") -> str:
+            calls["message"] = message
+            calls["default"] = default
+            return default + "--more"
+
+    monkeypatch.setattr(prompt_input, "_session", FakeSession())
+
+    assert asyncio.run(prompt_input.edit_line_async("usecli about ")) == (
+        "usecli about --more"
+    )
+    assert calls["default"] == "usecli about "
+
+
+def test_prompt_input_async_reads_supplied_stream() -> None:
+    console = Console(file=io.StringIO())
+    assert (
+        asyncio.run(
+            prompt_input.prompt_input_async(
+                console,
+                "Name",
+                stream=io.StringIO("value\n"),
+            )
+        )
+        == "value\n"
+    )
 
 
 def test_non_terminal_prompt_uses_rich_input(

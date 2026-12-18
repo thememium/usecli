@@ -16,6 +16,7 @@ everywhere.
 
 from __future__ import annotations
 
+import asyncio
 import sys
 from typing import Any, TextIO
 
@@ -41,6 +42,21 @@ def _prompt_session() -> Any:
             reserve_space_for_menu=0,
         )
     return _session
+
+
+def _prompt_kwargs() -> dict[str, bool]:
+    """Return prompt_toolkit kwargs for the current execution context.
+
+    prompt_toolkit's blocking ``prompt()`` starts its own event loop with
+    ``asyncio.run()``, which fails inside a running loop. Running the prompt
+    in a worker thread gives it a fresh loop while this thread blocks exactly
+    as it does outside async code.
+    """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return {}
+    return {"in_thread": True}
 
 
 def _is_tty(stream: Any) -> bool:
@@ -91,7 +107,66 @@ def _ask_inline(
     from prompt_toolkit.formatted_text import ANSI
 
     rendered = _render_prompt(console, prompt, markup=markup, emoji=emoji)
-    return _prompt_session().prompt(ANSI(rendered))
+    return _prompt_session().prompt(ANSI(rendered), **_prompt_kwargs())
+
+
+async def _ask_inline_async(
+    console: Any,
+    prompt: Any,
+    *,
+    markup: bool,
+    emoji: bool,
+    password: bool = False,
+) -> str:
+    from prompt_toolkit.formatted_text import ANSI
+
+    rendered = _render_prompt(console, prompt, markup=markup, emoji=emoji)
+    kwargs = {"is_password": True} if password else {}
+    return await _prompt_session().prompt_async(ANSI(rendered), **kwargs)
+
+
+async def prompt_input_async(
+    console: Any,
+    prompt: Any = "",
+    *,
+    markup: bool = True,
+    emoji: bool = True,
+    password: bool = False,
+    stream: TextIO | None = None,
+) -> str:
+    """Async counterpart of the patched :meth:`rich.console.Console.input`.
+
+    Uses prompt_toolkit's native coroutine on the running loop so the caller
+    never starts a nested event loop. Contexts that the inline editor does
+    not own (explicit streams, non-terminals) still go through Rich's own
+    input in a worker thread.
+    """
+    if stream is not None or not _can_prompt_inline(console):
+        return await asyncio.to_thread(
+            console.input,
+            prompt,
+            markup=markup,
+            emoji=emoji,
+            password=password,
+            stream=stream,
+        )
+    try:
+        return await _ask_inline_async(
+            console,
+            prompt,
+            markup=markup,
+            emoji=emoji,
+            password=password,
+        )
+    except ImportError:  # pragma: no cover - prompt_toolkit always installed
+        return await asyncio.to_thread(
+            console.input,
+            prompt,
+            markup=markup,
+            emoji=emoji,
+            password=password,
+            stream=stream,
+        )
 
 
 def edit_line(default: str = "") -> str:
@@ -103,7 +178,14 @@ def edit_line(default: str = "") -> str:
     """
     from prompt_toolkit.formatted_text import ANSI
 
-    return _prompt_session().prompt(ANSI(""), default=default)
+    return _prompt_session().prompt(ANSI(""), default=default, **_prompt_kwargs())
+
+
+async def edit_line_async(default: str = "") -> str:
+    """Async counterpart of :func:`edit_line`."""
+    from prompt_toolkit.formatted_text import ANSI
+
+    return await _prompt_session().prompt_async(ANSI(""), default=default)
 
 
 def install_prompt_input() -> None:
@@ -152,4 +234,9 @@ def install_prompt_input() -> None:
     setattr(Console, "input", prompt_input)  # noqa: B010
 
 
-__all__ = ["edit_line", "install_prompt_input"]
+__all__ = [
+    "edit_line",
+    "edit_line_async",
+    "install_prompt_input",
+    "prompt_input_async",
+]

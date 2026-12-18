@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import os
 import sys
 import types
 from typing import Any, cast
@@ -14,9 +16,12 @@ from usecli.cli.core import runtime
 from usecli.cli.core.runtime import NonInteractiveError
 from usecli.ui import (
     _ask_masked,
+    _ask_single_choice_async,
     _ask_single_key,
+    _ask_single_key_async,
     _can_read_single_key,
     _read_key,
+    _read_key_async,
     console,
 )
 
@@ -461,6 +466,26 @@ def test_prompt_mask_uses_prompt_toolkit_password_processor() -> None:
     assert processors[0].char == "#"
 
 
+def test_prompt_mask_runs_in_thread_inside_event_loop() -> None:
+    class _FakeSession:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, Any]] = []
+
+        def prompt(self, text: Any, **kwargs: Any) -> str:
+            self.calls.append({"text": text, **kwargs})
+            return "secret"
+
+    session = _FakeSession()
+    with patch("usecli.ui._get_masked_session", return_value=session):
+
+        async def ask() -> str | None:
+            return _ask_masked("Token", mask="#", default=None, show_default=True)
+
+        assert asyncio.run(ask()) == "secret"
+
+    assert session.calls[0]["in_thread"] is True
+
+
 def test_prompt_mask_returns_default_for_empty_input() -> None:
     class _EmptySession:
         def prompt(self, text: Any, **kwargs: Any) -> str:
@@ -526,3 +551,243 @@ def test_prompt_mask_requires_string_type() -> None:
 
     with pytest.raises(ValueError, match="type='string'"):
         ask("Value", type="int", mask="*")
+
+
+def test_prompt_ask_async_retries_invalid_choice(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    responses = iter(["green", "red"])
+    prompts: list[str] = []
+
+    async def fake_input(console: Any, prompt: Any, **kwargs: Any) -> str:
+        prompts.append(str(prompt))
+        return next(responses)
+
+    monkeypatch.setattr("usecli.ui.prompt_input_async", fake_input)
+    with patch.object(console, "print"):
+        result = asyncio.run(Prompt.ask_async("Color", choices=["red", "blue"]))
+
+    assert result == "red"
+    assert len(prompts) == 2
+
+
+def test_prompt_ask_async_returns_default_on_empty_input(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fake_input(console: Any, prompt: Any, **kwargs: Any) -> str:
+        return ""
+
+    monkeypatch.setattr("usecli.ui.prompt_input_async", fake_input)
+    assert asyncio.run(Prompt.ask_async("Name", default="fallback")) == "fallback"
+
+
+@pytest.mark.parametrize(
+    ("prompt_type", "value", "expected"),
+    [("int", "42", 42), ("float", "0.5", 0.5)],
+)
+def test_prompt_ask_async_parses_types(
+    monkeypatch: pytest.MonkeyPatch,
+    prompt_type: str,
+    value: str,
+    expected: float,
+) -> None:
+    async def fake_input(console: Any, prompt: Any, **kwargs: Any) -> str:
+        return value
+
+    monkeypatch.setattr("usecli.ui.prompt_input_async", fake_input)
+    ask: Any = Prompt.ask_async
+
+    assert asyncio.run(ask("Value", type=prompt_type)) == expected
+
+
+def test_prompt_ask_async_json_mode_returns_default_or_raises() -> None:
+    with runtime.execution_context(json_mode=True):
+        assert asyncio.run(Prompt.ask_async("Name", default="fallback")) == "fallback"
+        with pytest.raises(NonInteractiveError, match="default"):
+            asyncio.run(Prompt.ask_async("Name"))
+
+
+def test_prompt_ask_async_mask_uses_prompt_async() -> None:
+    class _FakeSession:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, Any]] = []
+
+        async def prompt_async(self, text: Any, **kwargs: Any) -> str:
+            self.calls.append({"text": text, **kwargs})
+            return "secret"
+
+    session = _FakeSession()
+    with (
+        patch("usecli.ui._can_read_single_key", return_value=True),
+        patch("usecli.ui._get_masked_session", return_value=session),
+    ):
+        result = asyncio.run(Prompt.ask_async("Token", mask="#"))
+
+    assert result == "secret"
+    assert session.calls[0]["input_processors"][0].char == "#"
+
+
+def test_prompt_ask_async_mask_returns_default_for_empty_input() -> None:
+    class _EmptySession:
+        async def prompt_async(self, text: Any, **kwargs: Any) -> str:
+            return ""
+
+    with (
+        patch("usecli.ui._can_read_single_key", return_value=True),
+        patch("usecli.ui._get_masked_session", return_value=_EmptySession()),
+    ):
+        result = asyncio.run(Prompt.ask_async("Token", mask="*", default="fallback"))
+
+    assert result == "fallback"
+
+
+def test_prompt_ask_async_mask_falls_back_without_tty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[dict[str, Any]] = []
+
+    async def fake_input(
+        console: Any, prompt: Any, *, password: bool = False, **kwargs: Any
+    ) -> str:
+        seen.append({"password": password})
+        return "secret"
+
+    monkeypatch.setattr("usecli.ui.prompt_input_async", fake_input)
+    with patch("usecli.ui._can_read_single_key", return_value=False):
+        result = asyncio.run(Prompt.ask_async("Token", mask="*"))
+
+    assert result == "secret"
+    assert seen[0]["password"] is True
+
+
+def test_prompt_ask_async_password_uses_async_input(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[bool] = []
+
+    async def fake_input(
+        console: Any, prompt: Any, *, password: bool = False, **kwargs: Any
+    ) -> str:
+        seen.append(password)
+        return "secret"
+
+    monkeypatch.setattr("usecli.ui.prompt_input_async", fake_input)
+    assert asyncio.run(Prompt.ask_async("Token", password=True)) == "secret"
+    assert seen == [True]
+
+
+def test_prompt_ask_async_single_key_uses_async_reader() -> None:
+    async def fake_single_choice(*args: Any, **kwargs: Any) -> str:
+        return "a"
+
+    with (
+        patch("usecli.ui._can_read_single_key", return_value=True),
+        patch(
+            "usecli.ui._ask_single_choice_async",
+            side_effect=fake_single_choice,
+        ) as single_key,
+    ):
+        result = asyncio.run(
+            Prompt.ask_async("Mode", choices=["a", "b"], single_key=True)
+        )
+
+    assert result == "a"
+    single_key.assert_called_once()
+
+
+def test_confirm_ask_async_uses_async_input(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fake_input(console: Any, prompt: Any, **kwargs: Any) -> str:
+        return "y"
+
+    monkeypatch.setattr("usecli.ui.prompt_input_async", fake_input)
+    assert asyncio.run(Confirm.ask_async("Continue?")) is True
+
+
+def test_confirm_ask_async_json_mode_returns_default() -> None:
+    with runtime.execution_context(json_mode=True):
+        assert asyncio.run(Confirm.ask_async("Continue?", default=False)) is False
+
+
+def test_confirm_ask_async_single_key_uses_async_reader() -> None:
+    async def fake_single_key(*args: Any, **kwargs: Any) -> bool:
+        return True
+
+    with (
+        patch("usecli.ui._can_read_single_key", return_value=True),
+        patch(
+            "usecli.ui._ask_single_key_async",
+            side_effect=fake_single_key,
+        ) as single_key,
+    ):
+        assert asyncio.run(Confirm.ask_async("Continue?", single_key=True)) is True
+
+    single_key.assert_called_once()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX pipe and termios")
+def test_read_key_async_reads_from_stdin(monkeypatch: pytest.MonkeyPatch) -> None:
+    read_fd, write_fd = os.pipe()
+    os.write(write_fd, b"y")
+    os.close(write_fd)
+
+    class FakeStdin:
+        encoding = "utf-8"
+
+        def fileno(self) -> int:
+            return read_fd
+
+    monkeypatch.setattr(sys, "stdin", FakeStdin())
+    monkeypatch.setattr("termios.tcgetattr", lambda fd: ["attrs"])
+    monkeypatch.setattr("termios.tcsetattr", lambda fd, when, attrs: None)
+    monkeypatch.setattr("tty.setcbreak", lambda fd, when: None)
+    try:
+        assert asyncio.run(_read_key_async()) == "y"
+    finally:
+        os.close(read_fd)
+
+
+def test_read_key_async_uses_thread_on_windows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("sys.platform", "win32")
+    with patch("usecli.ui._read_key", return_value="n"):
+        assert asyncio.run(_read_key_async()) == "n"
+
+
+def test_ask_single_choice_async_reprompts_until_match() -> None:
+    keys = iter(["x", "a"])
+
+    async def fake_read() -> str:
+        return next(keys)
+
+    with (
+        patch("usecli.ui._read_key_async", side_effect=fake_read),
+        patch.object(console, "print"),
+    ):
+        result = asyncio.run(
+            _ask_single_choice_async(
+                "Mode",
+                choices=["a", "b"],
+                default=None,
+                case_sensitive=True,
+                show_choices=True,
+                show_default=True,
+            )
+        )
+
+    assert result == "a"
+
+
+def test_ask_single_key_async_reprompts_until_match() -> None:
+    keys = iter(["x", "n"])
+
+    async def fake_read() -> str:
+        return next(keys)
+
+    with (
+        patch("usecli.ui._read_key_async", side_effect=fake_read),
+        patch.object(console, "print"),
+    ):
+        assert asyncio.run(_ask_single_key_async("Continue?", default=True)) is False

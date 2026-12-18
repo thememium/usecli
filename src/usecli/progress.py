@@ -40,11 +40,12 @@ class Spinner:
     mode, when ``quiet=True``, or when stderr is not a terminal, so commands
     can keep the block in place in every environment.
 
-    Use it as a context manager; the spinner line is erased on exit. Call
-    :meth:`update` to change the message while the block runs.
+    Use it as a sync or async context manager; the spinner line is erased on
+    exit. Omit ``message`` for a blank spinner, or call :meth:`update` to change
+    the message while the block runs.
 
     Args:
-        message: Initial status message.
+        message: Initial status message. Defaults to an empty string.
         quiet: Suppress rendering regardless of the terminal.
         spinner: Rich spinner style name, for example ``"dots"`` or ``"line"``.
 
@@ -64,7 +65,7 @@ class Spinner:
 
     def __init__(
         self,
-        message: str,
+        message: str = "",
         *,
         quiet: bool = False,
         spinner: str = "dots",
@@ -107,6 +108,17 @@ class Spinner:
             self._progress.__exit__(exc_type, exc_value, traceback)
             self._progress = None
             self._task_id = None
+
+    async def __aenter__(self) -> Self:
+        return self.__enter__()
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self.__exit__(exc_type, exc_value, traceback)
 
     def update(self, message: str) -> None:
         """Change the status message shown while the block runs.
@@ -203,6 +215,17 @@ class ProgressBar:
             self._progress.__exit__(exc_type, exc_value, traceback)
             self._progress = None
             self._task_id = None
+
+    async def __aenter__(self) -> Self:
+        return self.__enter__()
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self.__exit__(exc_type, exc_value, traceback)
 
     def advance(self, amount: float = 1) -> None:
         """Record ``amount`` completed steps.

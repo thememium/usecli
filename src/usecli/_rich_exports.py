@@ -67,6 +67,7 @@ RICH_EXPORT_NAMES: tuple[str, ...] = (
     "TransferSpeedColumn",
     "TotalFileSizeColumn",
     "track",
+    "track_async",
     # Prompts
     "Prompt",
     "Confirm",

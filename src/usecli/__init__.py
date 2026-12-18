@@ -83,6 +83,7 @@ if TYPE_CHECKING:
         print_json,
         reconfigure,
         track,
+        track_async,
     )
     from usecli.scaffold import ScaffoldError as ScaffoldError
     from usecli.scaffold import make_command as make_command

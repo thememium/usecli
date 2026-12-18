@@ -15,6 +15,7 @@ prompt and ``console.input`` call.
 
 from __future__ import annotations
 
+import asyncio
 import sys
 from typing import TYPE_CHECKING, cast, overload
 
@@ -24,13 +25,18 @@ from rich.panel import Panel
 from rich.prompt import Confirm as RichConfirm
 from rich.prompt import FloatPrompt as RichFloatPrompt
 from rich.prompt import IntPrompt as RichIntPrompt
+from rich.prompt import InvalidResponse, PromptBase
 from rich.prompt import Prompt as RichPrompt
 from rich.table import Table
 from rich.text import Text
 
 from usecli.cli.config.colors import COLOR
 from usecli.cli.core.runtime import NonInteractiveError, is_json_mode
-from usecli.cli.utils.interactive.prompt_input import install_prompt_input
+from usecli.cli.utils.interactive.prompt_input import (
+    _prompt_kwargs,
+    install_prompt_input,
+    prompt_input_async,
+)
 
 if TYPE_CHECKING:
     from typing import Any, Literal
@@ -46,6 +52,63 @@ JSON-mode execution redirects stdout to stderr.
 # Any rich prompt method (Prompt, Confirm, IntPrompt, console.input) gets
 # interactive line editing as soon as the framework's UI module is imported.
 install_prompt_input()
+
+
+def _validate_prompt_args(
+    *,
+    prompt_type: str,
+    default: str | float | None,
+    choices: list[str] | None,
+    password: bool,
+    mask: str | None,
+    single_key: bool,
+) -> str | int | float | None:
+    """Validate shared Prompt options and normalize ``default``."""
+    if prompt_type not in ("string", "int", "float"):
+        raise ValueError("type must be 'string', 'int', or 'float'")
+    if prompt_type != "string":
+        if password:
+            raise ValueError("password requires type='string'")
+        if choices is not None:
+            raise ValueError("choices requires type='string'")
+        if single_key:
+            raise ValueError("single_key requires type='string'")
+        if mask is not None:
+            raise ValueError("mask requires type='string'")
+
+    if mask is not None:
+        if len(mask) != 1:
+            raise ValueError("mask must be exactly one character")
+        if choices is not None:
+            raise ValueError("mask cannot be combined with choices")
+        if single_key:
+            raise ValueError("mask cannot be combined with single_key")
+
+    if prompt_type == "string":
+        if default is not None and not isinstance(default, str):
+            raise TypeError("type='string' requires a str default")
+    elif prompt_type == "int":
+        if default is not None and (
+            isinstance(default, bool) or not isinstance(default, int)
+        ):
+            raise TypeError("type='int' requires an int default")
+    else:
+        if default is not None and (
+            isinstance(default, bool) or not isinstance(default, (int, float))
+        ):
+            raise TypeError("type='float' requires a float default")
+        if default is not None:
+            default = float(default)
+
+    if single_key:
+        if password:
+            raise ValueError("single_key cannot be combined with password")
+        if not choices or any(len(choice) != 1 for choice in choices):
+            raise ValueError(
+                "single_key requires choices with exactly one character each"
+            )
+
+    return default
 
 
 class Prompt:
@@ -175,49 +238,14 @@ class Prompt:
             >>> token = Prompt.ask("Token", mask="*")
             >>> mode = Prompt.ask("Mode [a/b/c]", choices=["a", "b", "c"], single_key=True)
         """
-        if type not in ("string", "int", "float"):
-            raise ValueError("type must be 'string', 'int', or 'float'")
-        if type != "string":
-            if password:
-                raise ValueError("password requires type='string'")
-            if choices is not None:
-                raise ValueError("choices requires type='string'")
-            if single_key:
-                raise ValueError("single_key requires type='string'")
-            if mask is not None:
-                raise ValueError("mask requires type='string'")
-
-        if mask is not None:
-            if len(mask) != 1:
-                raise ValueError("mask must be exactly one character")
-            if choices is not None:
-                raise ValueError("mask cannot be combined with choices")
-            if single_key:
-                raise ValueError("mask cannot be combined with single_key")
-
-        if type == "string":
-            if default is not None and not isinstance(default, str):
-                raise TypeError("type='string' requires a str default")
-        elif type == "int":
-            if default is not None and (
-                isinstance(default, bool) or not isinstance(default, int)
-            ):
-                raise TypeError("type='int' requires an int default")
-        else:
-            if default is not None and (
-                isinstance(default, bool) or not isinstance(default, (int, float))
-            ):
-                raise TypeError("type='float' requires a float default")
-            if default is not None:
-                default = float(default)
-
-        if single_key:
-            if password:
-                raise ValueError("single_key cannot be combined with password")
-            if not choices or any(len(choice) != 1 for choice in choices):
-                raise ValueError(
-                    "single_key requires choices with exactly one character each"
-                )
+        default = _validate_prompt_args(
+            prompt_type=type,
+            default=default,
+            choices=choices,
+            password=password,
+            mask=mask,
+            single_key=single_key,
+        )
 
         if is_json_mode():
             if default is not None:
@@ -273,12 +301,159 @@ class Prompt:
             console=console,
         )
 
+    @overload
+    @staticmethod
+    async def ask_async(
+        prompt: str,
+        *,
+        type: Literal["string"] = "string",
+        default: str | None = None,
+        choices: list[str] | None = None,
+        show_choices: bool = True,
+        show_default: bool = True,
+        password: bool = False,
+        mask: str | None = None,
+        case_sensitive: bool = True,
+        single_key: bool = False,
+    ) -> str | None: ...
+
+    @overload
+    @staticmethod
+    async def ask_async(
+        prompt: str,
+        *,
+        type: Literal["int"],
+        default: int | None = None,
+        show_default: bool = True,
+    ) -> int | None: ...
+
+    @overload
+    @staticmethod
+    async def ask_async(
+        prompt: str,
+        *,
+        type: Literal["float"],
+        default: float | None = None,
+        show_default: bool = True,
+    ) -> float | None: ...
+
+    @staticmethod
+    async def ask_async(
+        prompt: str,
+        *,
+        type: Literal["string", "int", "float"] = "string",
+        default: str | float | None = None,
+        choices: list[str] | None = None,
+        show_choices: bool = True,
+        show_default: bool = True,
+        password: bool = False,
+        mask: str | None = None,
+        case_sensitive: bool = True,
+        single_key: bool = False,
+    ) -> str | int | float | None:
+        """Ask for text, an integer, or a float without blocking the event loop.
+
+        Accepts the same arguments and returns the same values as :meth:`ask`,
+        but drives prompt_toolkit's coroutine on the caller's running event
+        loop instead of starting a nested event loop.
+
+        Example:
+            >>> name = await Prompt.ask_async("Enter your name")
+            >>> port = await Prompt.ask_async("Port", type="int", default=8000)
+        """
+        default = _validate_prompt_args(
+            prompt_type=type,
+            default=default,
+            choices=choices,
+            password=password,
+            mask=mask,
+            single_key=single_key,
+        )
+
+        if is_json_mode():
+            if default is not None:
+                return default
+            raise NonInteractiveError("Prompt requires a default value in JSON mode")
+
+        if type == "int":
+            return await _ask_rich_async(
+                RichIntPrompt,
+                prompt,
+                default=cast("int | None", default),
+                show_default=show_default,
+            )
+        if type == "float":
+            return await _ask_rich_async(
+                RichFloatPrompt,
+                prompt,
+                default=cast("float | None", default),
+                show_default=show_default,
+            )
+        if mask is not None:
+            if _can_read_single_key():
+                return await _ask_masked_async(
+                    prompt,
+                    mask=mask,
+                    default=cast("str | None", default),
+                    show_default=show_default,
+                )
+            return await _ask_rich_async(
+                RichPrompt,
+                prompt,
+                default=cast("str | None", default),
+                show_default=show_default,
+                password=True,
+            )
+        if single_key and _can_read_single_key():
+            return await _ask_single_choice_async(
+                prompt,
+                choices=choices or [],
+                default=cast("str | None", default),
+                case_sensitive=case_sensitive,
+                show_choices=show_choices,
+                show_default=show_default,
+            )
+        return await _ask_rich_async(
+            RichPrompt,
+            prompt,
+            default=cast("str | None", default),
+            choices=choices,
+            show_choices=show_choices,
+            show_default=show_default,
+            password=password,
+            case_sensitive=case_sensitive,
+        )
+
 
 def _can_read_single_key() -> bool:
     """Return whether a keypress can be read without waiting for Enter."""
     stdin = sys.stdin
     isatty = getattr(stdin, "isatty", None)
     return bool(isatty is not None and isatty() and console.is_terminal)
+
+
+async def _ask_rich_async(
+    prompt_cls: type[PromptBase[Any]],
+    prompt: str,
+    *,
+    default: Any,
+    **kwargs: Any,
+) -> Any:
+    """Run Rich's prompt loop, awaiting input instead of blocking."""
+    rich_prompt = prompt_cls(prompt, console=console, **kwargs)
+    while True:
+        rich_prompt.pre_prompt()
+        value = await prompt_input_async(
+            console,
+            rich_prompt.make_prompt(default),
+            password=rich_prompt.password,
+        )
+        if value == "":
+            return default
+        try:
+            return rich_prompt.process_response(value)
+        except InvalidResponse as error:
+            rich_prompt.on_validate_error(value, error)
 
 
 def _read_key() -> str:
@@ -303,6 +478,38 @@ def _read_key() -> str:
     return data.decode(encoding, "ignore")
 
 
+async def _read_key_async() -> str:
+    """Async counterpart of :func:`_read_key` using loop readability."""
+    if sys.platform == "win32":
+        return await asyncio.to_thread(_read_key)
+
+    import os
+    import termios
+    import tty
+
+    fd = sys.stdin.fileno()
+    previous = termios.tcgetattr(fd)
+    loop = asyncio.get_running_loop()
+    ready: asyncio.Future[None] = loop.create_future()
+
+    def _mark_ready() -> None:
+        if not ready.done():
+            ready.set_result(None)
+
+    try:
+        tty.setcbreak(fd, termios.TCSADRAIN)
+        loop.add_reader(fd, _mark_ready)
+        try:
+            await ready
+        finally:
+            loop.remove_reader(fd)
+        data = os.read(fd, 1)
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, previous)
+    encoding = getattr(sys.stdin, "encoding", None) or "utf-8"
+    return data.decode(encoding, "ignore")
+
+
 _masked_session: Any = None
 
 
@@ -320,6 +527,22 @@ def _get_masked_session() -> Any:
     return _masked_session
 
 
+def _render_masked_prompt(
+    prompt: str,
+    *,
+    default: str | None,
+    show_default: bool,
+) -> str:
+    prompt_text = RichPrompt(
+        prompt,
+        console=console,
+        show_default=show_default,
+    ).make_prompt(default)
+    with console.capture() as capture:
+        console.print(prompt_text, end="", soft_wrap=True)
+    return capture.get()
+
+
 def _ask_masked(
     prompt: str,
     *,
@@ -331,18 +554,89 @@ def _ask_masked(
     from prompt_toolkit.formatted_text import ANSI
     from prompt_toolkit.layout.processors import PasswordProcessor
 
-    prompt_text = RichPrompt(
-        prompt,
-        console=console,
-        show_default=show_default,
-    ).make_prompt(default)
-    with console.capture() as capture:
-        console.print(prompt_text, end="", soft_wrap=True)
     value = _get_masked_session().prompt(
-        ANSI(capture.get()),
+        ANSI(
+            _render_masked_prompt(
+                prompt,
+                default=default,
+                show_default=show_default,
+            )
+        ),
+        input_processors=[PasswordProcessor(mask)],
+        **_prompt_kwargs(),
+    )
+    return value if value else default
+
+
+async def _ask_masked_async(
+    prompt: str,
+    *,
+    mask: str,
+    default: str | None,
+    show_default: bool,
+) -> str | None:
+    """Async counterpart of :func:`_ask_masked`."""
+    from prompt_toolkit.formatted_text import ANSI
+    from prompt_toolkit.layout.processors import PasswordProcessor
+
+    value = await _get_masked_session().prompt_async(
+        ANSI(
+            _render_masked_prompt(
+                prompt,
+                default=default,
+                show_default=show_default,
+            )
+        ),
         input_processors=[PasswordProcessor(mask)],
     )
     return value if value else default
+
+
+_KEEP_READING = object()
+
+
+def _single_choice_prompt_text(
+    prompt: str,
+    *,
+    choices: list[str],
+    default: str | None,
+    case_sensitive: bool,
+    show_choices: bool,
+    show_default: bool,
+) -> Any:
+    return RichPrompt(
+        prompt,
+        console=console,
+        choices=choices,
+        case_sensitive=case_sensitive,
+        show_choices=show_choices,
+        show_default=show_default,
+    ).make_prompt(default)
+
+
+def _handle_single_choice_key(
+    key: str,
+    *,
+    choices: list[str],
+    default: str | None,
+    case_sensitive: bool,
+) -> Any:
+    if key == "\x03":
+        raise KeyboardInterrupt
+    if key in ("\r", "\n"):
+        if default is None:
+            return _KEEP_READING
+        console.print(default, markup=False)
+        return default
+    if key in ("\x04", ""):
+        console.print()
+        return default
+    for choice in choices:
+        if choice == key or (not case_sensitive and choice.lower() == key.lower()):
+            console.print(choice, markup=False)
+            return choice
+    # Ignore other keys (arrows, backspace, ...) and keep waiting.
+    return _KEEP_READING
 
 
 def _ask_single_choice(
@@ -355,32 +649,73 @@ def _ask_single_choice(
     show_default: bool,
 ) -> str | None:
     """Render a Rich choice prompt and return on the first valid keypress."""
-    prompt_text = RichPrompt(
+    prompt_text = _single_choice_prompt_text(
         prompt,
-        console=console,
         choices=choices,
+        default=default,
         case_sensitive=case_sensitive,
         show_choices=show_choices,
         show_default=show_default,
-    ).make_prompt(default)
+    )
     console.print(prompt_text, end="")
     while True:
-        key = _read_key()
-        if key == "\x03":
-            raise KeyboardInterrupt
-        if key in ("\r", "\n"):
-            if default is None:
-                continue
-            console.print(default, markup=False)
-            return default
-        if key in ("\x04", ""):
-            console.print()
-            return default
-        for choice in choices:
-            if choice == key or (not case_sensitive and choice.lower() == key.lower()):
-                console.print(choice, markup=False)
-                return choice
-        # Ignore other keys (arrows, backspace, ...) and keep waiting.
+        result = _handle_single_choice_key(
+            _read_key(),
+            choices=choices,
+            default=default,
+            case_sensitive=case_sensitive,
+        )
+        if result is not _KEEP_READING:
+            return result
+
+
+async def _ask_single_choice_async(
+    prompt: str,
+    *,
+    choices: list[str],
+    default: str | None,
+    case_sensitive: bool,
+    show_choices: bool,
+    show_default: bool,
+) -> str | None:
+    """Async counterpart of :func:`_ask_single_choice`."""
+    prompt_text = _single_choice_prompt_text(
+        prompt,
+        choices=choices,
+        default=default,
+        case_sensitive=case_sensitive,
+        show_choices=show_choices,
+        show_default=show_default,
+    )
+    console.print(prompt_text, end="")
+    while True:
+        result = _handle_single_choice_key(
+            await _read_key_async(),
+            choices=choices,
+            default=default,
+            case_sensitive=case_sensitive,
+        )
+        if result is not _KEEP_READING:
+            return result
+
+
+def _handle_single_key(key: str, *, default: bool) -> Any:
+    if key == "\x03":
+        raise KeyboardInterrupt
+    if key in ("y", "Y"):
+        console.print("y")
+        return True
+    if key in ("n", "N"):
+        console.print("n")
+        return False
+    if key in ("\r", "\n"):
+        console.print("y" if default else "n")
+        return default
+    if key in ("\x04", ""):
+        console.print()
+        return default
+    # Ignore other keys (arrows, backspace, ...) and keep waiting.
+    return _KEEP_READING
 
 
 def _ask_single_key(prompt: str, *, default: bool) -> bool:
@@ -388,22 +723,19 @@ def _ask_single_key(prompt: str, *, default: bool) -> bool:
     prompt_text = RichConfirm(prompt, console=console).make_prompt(default)
     console.print(prompt_text, end="")
     while True:
-        key = _read_key()
-        if key == "\x03":
-            raise KeyboardInterrupt
-        if key in ("y", "Y"):
-            console.print("y")
-            return True
-        if key in ("n", "N"):
-            console.print("n")
-            return False
-        if key in ("\r", "\n"):
-            console.print("y" if default else "n")
-            return default
-        if key in ("\x04", ""):
-            console.print()
-            return default
-        # Ignore other keys (arrows, backspace, ...) and keep waiting.
+        result = _handle_single_key(_read_key(), default=default)
+        if result is not _KEEP_READING:
+            return result
+
+
+async def _ask_single_key_async(prompt: str, *, default: bool) -> bool:
+    """Async counterpart of :func:`_ask_single_key`."""
+    prompt_text = RichConfirm(prompt, console=console).make_prompt(default)
+    console.print(prompt_text, end="")
+    while True:
+        result = _handle_single_key(await _read_key_async(), default=default)
+        if result is not _KEEP_READING:
+            return result
 
 
 class Confirm:
@@ -460,6 +792,20 @@ class Confirm:
         if single_key and _can_read_single_key():
             return _ask_single_key(prompt, default=default)
         return RichConfirm.ask(prompt, default=default, console=console)
+
+    @staticmethod
+    async def ask_async(
+        prompt: str,
+        *,
+        default: bool = True,
+        single_key: bool = False,
+    ) -> bool:
+        """Async counterpart of :meth:`ask` that awaits terminal input."""
+        if is_json_mode():
+            return default
+        if single_key and _can_read_single_key():
+            return await _ask_single_key_async(prompt, default=default)
+        return await _ask_rich_async(RichConfirm, prompt, default=default)
 
 
 # Export Rich components directly for advanced use

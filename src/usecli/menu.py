@@ -5,7 +5,10 @@ from __future__ import annotations
 from typing import TypeVar
 
 from usecli.cli.core.runtime import NonInteractiveError, is_json_mode
-from usecli.cli.utils.interactive.terminal_menu import terminal_menu
+from usecli.cli.utils.interactive.terminal_menu import (
+    terminal_menu,
+    terminal_menu_async,
+)
 
 T = TypeVar("T")
 
@@ -45,6 +48,30 @@ class Menu:
         return result[0] if result else None
 
     @staticmethod
+    async def select_async(
+        options: list[T],
+        title: str | None = None,
+    ) -> T | None:
+        """Async counterpart of :meth:`select`.
+
+        The event loop remains responsive while the menu waits for input.
+
+        Example:
+            >>> choice = await Menu.select_async(
+            ...     ["option1", "option2", "option3"],
+            ...     title="Pick one:"
+            ... )
+        """
+        if is_json_mode():
+            raise NonInteractiveError("Interactive menu is unavailable in JSON mode")
+        result = await terminal_menu_async(
+            options,
+            title=title,
+            multi_select=False,
+        )
+        return result[0] if result else None
+
+    @staticmethod
     def multi_select(
         options: list[T],
         title: str | None = None,
@@ -68,6 +95,29 @@ class Menu:
         if is_json_mode():
             raise NonInteractiveError("Interactive menu is unavailable in JSON mode")
         return terminal_menu(options, title=title, multi_select=True)
+
+    @staticmethod
+    async def multi_select_async(
+        options: list[T],
+        title: str | None = None,
+    ) -> list[T]:
+        """Async counterpart of :meth:`multi_select`.
+
+        The event loop remains responsive while the menu waits for input.
+
+        Example:
+            >>> choices = await Menu.multi_select_async(
+            ...     ["a", "b", "c"],
+            ...     title="Pick many:"
+            ... )
+        """
+        if is_json_mode():
+            raise NonInteractiveError("Interactive menu is unavailable in JSON mode")
+        return await terminal_menu_async(
+            options,
+            title=title,
+            multi_select=True,
+        )
 
 
 __all__ = ["Menu"]

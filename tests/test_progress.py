@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 import importlib.util
 from contextlib import redirect_stdout
@@ -247,3 +248,61 @@ def test_progress_bar_columns_use_active_theme_styles() -> None:
     assert COLOR.PRIMARY in column_configuration
     assert COLOR.SUCCESS in column_configuration
     assert COLOR.FOREGROUND_MUTED in column_configuration
+
+
+def test_spinner_message_defaults_to_empty_string() -> None:
+    progress_module = _progress_module()
+    console = _mock_console(interactive=True)
+    rich_progress = MagicMock()
+    rich_progress.add_task.return_value = 42
+
+    with (
+        patch.object(progress_module, "Console", return_value=console),
+        patch.object(progress_module, "Progress", return_value=rich_progress),
+        progress_module.Spinner() as spinner,
+    ):
+        assert spinner.message == ""
+
+    rich_progress.add_task.assert_called_once_with("", total=None)
+
+
+def test_spinner_supports_async_context_manager() -> None:
+    progress_module = _progress_module()
+    console = _mock_console(interactive=True)
+    rich_progress = MagicMock()
+    rich_progress.add_task.return_value = 42
+
+    async def run() -> None:
+        with (
+            patch.object(progress_module, "Console", return_value=console),
+            patch.object(progress_module, "Progress", return_value=rich_progress),
+        ):
+            async with progress_module.Spinner("Loading") as spinner:
+                spinner.update("Still loading")
+
+    asyncio.run(run())
+    rich_progress.__enter__.assert_called_once_with()
+    rich_progress.update.assert_called_once_with(42, description="Still loading")
+    rich_progress.__exit__.assert_called_once_with(None, None, None)
+
+
+def test_progress_bar_supports_async_context_manager() -> None:
+    progress_module = _progress_module()
+    console = _mock_console(interactive=True)
+    rich_progress = MagicMock()
+    rich_progress.add_task.return_value = 42
+
+    async def run() -> None:
+        with (
+            patch.object(progress_module, "Console", return_value=console),
+            patch.object(progress_module, "Progress", return_value=rich_progress),
+        ):
+            async with progress_module.ProgressBar(total=2) as bar:
+                bar.advance()
+                bar.update(completed=2, description="Done")
+
+    asyncio.run(run())
+    rich_progress.__enter__.assert_called_once_with()
+    rich_progress.advance.assert_called_once_with(42, 1)
+    rich_progress.update.assert_called_once_with(42, completed=2, description="Done")
+    rich_progress.__exit__.assert_called_once_with(None, None, None)
