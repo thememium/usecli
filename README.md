@@ -282,8 +282,9 @@ with ProgressBar(total=len(items), description="Processing") as progress:
 ```
 
 In async commands use `async with Spinner(...)` or `async with ProgressBar(...)`;
-`await` inside the block keeps the spinner rendering. For iterating with a
-progress bar over sync or async iterables, use `async for item in track_async(items): ...`.
+`await` inside the block keeps the spinner rendering. `Spinner()` accepts no
+message and renders a blank spinner. For iterating with a progress bar over
+sync or async iterables, use `async for item in track_async(items): ...`.
 
 Progress always renders to stderr, uses the active usecli theme, and is suppressed automatically in JSON mode, with `quiet=True`, or when stderr is not attached to a terminal. Calling commands do not need to detect these conditions.
 

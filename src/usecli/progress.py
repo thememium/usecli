@@ -40,11 +40,12 @@ class Spinner:
     mode, when ``quiet=True``, or when stderr is not a terminal, so commands
     can keep the block in place in every environment.
 
-    Use it as a context manager; the spinner line is erased on exit. Call
-    :meth:`update` to change the message while the block runs.
+    Use it as a sync or async context manager; the spinner line is erased on
+    exit. Omit ``message`` for a blank spinner, or call :meth:`update` to change
+    the message while the block runs.
 
     Args:
-        message: Initial status message.
+        message: Initial status message. Defaults to an empty string.
         quiet: Suppress rendering regardless of the terminal.
         spinner: Rich spinner style name, for example ``"dots"`` or ``"line"``.
 
@@ -64,7 +65,7 @@ class Spinner:
 
     def __init__(
         self,
-        message: str,
+        message: str = "",
         *,
         quiet: bool = False,
         spinner: str = "dots",
