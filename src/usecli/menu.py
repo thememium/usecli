@@ -24,12 +24,18 @@ class Menu:
     def select(
         options: list[T],
         title: str | None = None,
+        *,
+        show_title: bool = True,
+        show_selection: bool = True,
     ) -> T | None:
         """Display a single-select menu.
 
         Args:
             options: List of items to display in the menu.
             title: Optional title displayed above the menu.
+            show_title: If True, print the title after the menu closes.
+            show_selection: If True, print the selected item after the menu
+                closes.
 
         Returns:
             The selected item, or None if the user cancelled.
@@ -44,17 +50,28 @@ class Menu:
         """
         if is_json_mode():
             raise NonInteractiveError("Interactive menu is unavailable in JSON mode")
-        result = terminal_menu(options, title=title, multi_select=False)
+        result = terminal_menu(
+            options,
+            title=title,
+            multi_select=False,
+            show_title=show_title,
+            show_selection=show_selection,
+        )
         return result[0] if result else None
 
     @staticmethod
     async def select_async(
         options: list[T],
         title: str | None = None,
+        *,
+        show_title: bool = True,
+        show_selection: bool = True,
     ) -> T | None:
         """Async counterpart of :meth:`select`.
 
-        The event loop remains responsive while the menu waits for input.
+        The event loop remains responsive while the menu waits for input;
+        ``show_title`` and ``show_selection`` behave the same as in
+        :meth:`select`.
 
         Example:
             >>> choice = await Menu.select_async(
@@ -68,6 +85,8 @@ class Menu:
             options,
             title=title,
             multi_select=False,
+            show_title=show_title,
+            show_selection=show_selection,
         )
         return result[0] if result else None
 
@@ -75,12 +94,18 @@ class Menu:
     def multi_select(
         options: list[T],
         title: str | None = None,
+        *,
+        show_title: bool = True,
+        show_selection: bool = True,
     ) -> list[T]:
         """Display a multi-select menu.
 
         Args:
             options: List of items to display in the menu.
             title: Optional title displayed above the menu.
+            show_title: If True, print the title after the menu closes.
+            show_selection: If True, print the selected items after the menu
+                closes.
 
         Returns:
             List of selected items (empty if cancelled or nothing selected).
@@ -94,16 +119,27 @@ class Menu:
         """
         if is_json_mode():
             raise NonInteractiveError("Interactive menu is unavailable in JSON mode")
-        return terminal_menu(options, title=title, multi_select=True)
+        return terminal_menu(
+            options,
+            title=title,
+            multi_select=True,
+            show_title=show_title,
+            show_selection=show_selection,
+        )
 
     @staticmethod
     async def multi_select_async(
         options: list[T],
         title: str | None = None,
+        *,
+        show_title: bool = True,
+        show_selection: bool = True,
     ) -> list[T]:
         """Async counterpart of :meth:`multi_select`.
 
-        The event loop remains responsive while the menu waits for input.
+        The event loop remains responsive while the menu waits for input;
+        ``show_title`` and ``show_selection`` behave the same as in
+        :meth:`multi_select`.
 
         Example:
             >>> choices = await Menu.multi_select_async(
@@ -117,6 +153,8 @@ class Menu:
             options,
             title=title,
             multi_select=True,
+            show_title=show_title,
+            show_selection=show_selection,
         )
 
 
