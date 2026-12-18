@@ -4,9 +4,11 @@ import asyncio
 import importlib
 import os
 import threading
+from typing import Any, cast
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
+from rich.text import Text
 
 # Import the function to test
 from usecli.cli.utils.interactive.terminal_menu import terminal_menu
@@ -1438,6 +1440,54 @@ class TestSelectionSummary:
             selection_prefix="Selected item: ",
         )
         assert capsys.readouterr().out == "Selected item: one\nSelected item: three\n"
+
+    def test_markup_renders_title_and_prefix_to_ansi(self, capsys, monkeypatch):
+        self._menu(monkeypatch, 1)
+        terminal_menu(
+            ["one", "two"],
+            title="[bold]Hello World[/]",
+            selection_prefix="[bold]Selected:[/] ",
+        )
+        assert (
+            cast(Any, tm.TerminalMenu).call_args.kwargs["title"]
+            == "\x1b[1mHello World\x1b[0m"
+        )
+        assert (
+            capsys.readouterr().out
+            == "\x1b[1mHello World\x1b[0m\n\x1b[1mSelected:\x1b[0m two\n"
+        )
+
+    def test_rich_text_renderables_for_title_and_prefix(self, capsys, monkeypatch):
+        self._menu(monkeypatch, 0)
+        terminal_menu(
+            ["one"],
+            title=Text.from_markup("[bold]Hello World[/]"),
+            selection_prefix=Text.from_markup("[bold]Selected:[/] "),
+        )
+        assert (
+            cast(Any, tm.TerminalMenu).call_args.kwargs["title"]
+            == "\x1b[1mHello World\x1b[0m"
+        )
+        assert (
+            capsys.readouterr().out
+            == "\x1b[1mHello World\x1b[0m\n\x1b[1mSelected:\x1b[0m one\n"
+        )
+
+    def test_inline_ansi_passthrough(self, capsys, monkeypatch):
+        self._menu(monkeypatch, 0)
+        terminal_menu(
+            ["one"],
+            title="\x1b[36mHello\x1b[0m",
+            selection_prefix="\x1b[33mSelected: \x1b[0m",
+        )
+        assert (
+            cast(Any, tm.TerminalMenu).call_args.kwargs["title"]
+            == "\x1b[36mHello\x1b[0m"
+        )
+        assert (
+            capsys.readouterr().out
+            == "\x1b[36mHello\x1b[0m\n\x1b[33mSelected: \x1b[0mone\n"
+        )
 
     def test_hide_title(self, capsys, monkeypatch):
         self._menu(monkeypatch, 0)
