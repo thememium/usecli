@@ -183,6 +183,26 @@ if Confirm.ask("Continue?"):
 
 In async code use `await Prompt.ask_async(...)`, `await Confirm.ask_async(...)`, `await Menu.select_async(...)`, and `await Menu.multi_select_async(...)` with the same arguments. Menus keep the title and selected item(s) printed after they close; pass `show_title=False` and/or `show_selection=False` to hide either, and `selection_prefix` to prefix each selected item line; both accept Rich markup, Rich `Text`/renderables, or inline ANSI. Rich `Live`, `Status`, and `Progress` support `async with`; `Prompt`/`Confirm` from `usecli.rich` expose `ask_async`; `track_async` and `Progress.track_async` iterate sync or async iterables. Pure renderables such as `Markdown`, `Syntax`, `Table`, and `Tree` are synchronous and work unchanged inside async code.
 
+All four menu methods (sync/async single/multi) accept `show_title`, `show_selection`, `selection_prefix`, and styled `title`/prefix values (Rich markup, Rich `Text`/renderables, inline ANSI):
+
+```python
+from rich.text import Text
+from usecli import Menu
+
+choice = await Menu.select_async(
+    ["1", "2", "3"],
+    title=Text.from_markup("[bold]Hello World[/]"),
+    selection_prefix="[bold]Selected:[/] ",
+)
+choices = await Menu.multi_select_async(
+    ["one", "two", "three"],
+    title="[bold]Pick many[/]",
+    selection_prefix="[bold]Selected:[/] ",
+    show_title=False,
+    show_selection=True,
+)
+```
+
 ## Progress
 
 ```python
@@ -358,4 +378,4 @@ usecli upgrade --help
 - `--check` — Only check for updates; do not install anything.
 - `--force` — Upgrade even when already up to date and skip the confirmation prompt.
 
-<!-- usecli-skill: name=usecli hash=7bc72eeb6aafefe83636eb16e3f31fd674813968a4f7f2ea8aef38d57367d4f5 -->
+<!-- usecli-skill: name=usecli hash=796e35d902b693e6b084c278a19f999b7f9ae7508fa47e524bc75562e6afea69 -->
