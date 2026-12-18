@@ -227,6 +227,21 @@ Without the flag both keep Rich's line-based prompt, and non-terminal
 stdin/stdout always falls back to line input. In JSON mode prompts return their
 declared default or raise `NonInteractiveError`.
 
+Async commands use the same inputs without blocking the event loop:
+
+```python
+from usecli import Confirm, Menu, Prompt
+
+name = await Prompt.ask_async("Enter name")
+ok = await Confirm.ask_async("Continue?", single_key=True)
+choice = await Menu.select_async(["A", "B", "C"])
+choices = await Menu.multi_select_async(["one", "two", "three"])
+```
+
+`Prompt.ask_async` and `Confirm.ask_async` support the same options as `ask`
+(types, choices, password, mask, single-key). The raw Rich prompt classes in
+`usecli.rich` also expose `ask_async`.
+
 Rich renderables are re-exported, so commands never import `rich` directly:
 
 ```python
@@ -241,6 +256,13 @@ Rich console, text, layout, progress, and prompt components are covered
 (`Table`, `Tree`, `Panel`, `Rule`, `Layout`, `Live`, `Progress`, `Pretty`,
 `JSON`, `Traceback`, and the rest); imports stay lazy, so `import usecli` does
 not load Rich.
+
+Pure renderables (`Markdown`, `Syntax`, `Table`, `Tree`, `JSON`, `Layout`, and
+the rest) are synchronous objects and work unchanged inside async code. The
+live and prompt components also offer async forms: `Live`, `Status`, and
+`Progress` support `async with`, `Progress` and `usecli.track_async` accept
+async iterables, and `Prompt`/`Confirm` expose `ask_async`. Use
+`async with Spinner(...)` and `async with ProgressBar(...)` in async commands.
 
 ### Progress Indicators
 
@@ -258,6 +280,10 @@ with ProgressBar(total=len(items), description="Processing") as progress:
         process(item)
         progress.advance()
 ```
+
+In async commands use `async with Spinner(...)` or `async with ProgressBar(...)`;
+`await` inside the block keeps the spinner rendering. For iterating with a
+progress bar over sync or async iterables, use `async for item in track_async(items): ...`.
 
 Progress always renders to stderr, uses the active usecli theme, and is suppressed automatically in JSON mode, with `quiet=True`, or when stderr is not attached to a terminal. Calling commands do not need to detect these conditions.
 
