@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import sys
 from types import SimpleNamespace
@@ -111,6 +112,47 @@ def test_inline_prompt_uses_session(monkeypatch: pytest.MonkeyPatch) -> None:
     console = Console(file=stream)
     assert console.input("[bold]Name[/bold]") == "answer"
     assert "Name" in messages[0].value
+
+
+def test_inline_prompt_runs_in_thread_inside_event_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stream = use_tty(monkeypatch)
+    calls: list[dict[str, Any]] = []
+
+    class FakeSession:
+        def prompt(self, message: Any, **kwargs: Any) -> str:
+            calls.append(kwargs)
+            return "answer"
+
+    monkeypatch.setattr(prompt_input, "_session", FakeSession())
+    prompt_input.install_prompt_input()
+    console = Console(file=stream)
+
+    async def ask() -> str:
+        return console.input("[bold]Name[/bold]")
+
+    assert asyncio.run(ask()) == "answer"
+    assert calls == [{"in_thread": True}]
+
+
+def test_edit_line_runs_in_thread_inside_event_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[dict[str, Any]] = []
+
+    class FakeSession:
+        def prompt(self, message: Any, **kwargs: Any) -> str:
+            calls.append(kwargs)
+            return "edited"
+
+    monkeypatch.setattr(prompt_input, "_session", FakeSession())
+
+    async def edit() -> str:
+        return prompt_input.edit_line("prefill")
+
+    assert asyncio.run(edit()) == "edited"
+    assert calls == [{"default": "prefill", "in_thread": True}]
 
 
 def test_non_terminal_prompt_uses_rich_input(
