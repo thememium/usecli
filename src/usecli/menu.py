@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-from typing import TypeVar
+from typing import TYPE_CHECKING, TypeVar
 
 from usecli.cli.core.runtime import NonInteractiveError, is_json_mode
 from usecli.cli.utils.interactive.terminal_menu import (
     terminal_menu,
     terminal_menu_async,
 )
+
+if TYPE_CHECKING:
+    from rich.console import RenderableType
 
 T = TypeVar("T")
 
@@ -23,11 +26,11 @@ class Menu:
     @staticmethod
     def select(
         options: list[T],
-        title: str | None = None,
+        title: RenderableType | None = None,
         *,
         show_title: bool = True,
         show_selection: bool = True,
-        selection_prefix: str = "",
+        selection_prefix: RenderableType = "",
     ) -> T | None:
         """Display a single-select menu.
 
@@ -38,6 +41,7 @@ class Menu:
             show_selection: If True, print the selected item after the menu
                 closes.
             selection_prefix: Prefix printed before the selected item line.
+                Accepts Rich markup, Rich ``Text``/renderables, or inline ANSI.
 
         Returns:
             The selected item, or None if the user cancelled.
@@ -65,11 +69,11 @@ class Menu:
     @staticmethod
     async def select_async(
         options: list[T],
-        title: str | None = None,
+        title: RenderableType | None = None,
         *,
         show_title: bool = True,
         show_selection: bool = True,
-        selection_prefix: str = "",
+        selection_prefix: RenderableType = "",
     ) -> T | None:
         """Async counterpart of :meth:`select`.
 
@@ -98,11 +102,11 @@ class Menu:
     @staticmethod
     def multi_select(
         options: list[T],
-        title: str | None = None,
+        title: RenderableType | None = None,
         *,
         show_title: bool = True,
         show_selection: bool = True,
-        selection_prefix: str = "",
+        selection_prefix: RenderableType = "",
     ) -> list[T]:
         """Display a multi-select menu.
 
@@ -113,6 +117,7 @@ class Menu:
             show_selection: If True, print the selected items after the menu
                 closes.
             selection_prefix: Prefix printed before each selected item line.
+                Accepts Rich markup, Rich ``Text``/renderables, or inline ANSI.
 
         Returns:
             List of selected items (empty if cancelled or nothing selected).
@@ -138,11 +143,11 @@ class Menu:
     @staticmethod
     async def multi_select_async(
         options: list[T],
-        title: str | None = None,
+        title: RenderableType | None = None,
         *,
         show_title: bool = True,
         show_selection: bool = True,
-        selection_prefix: str = "",
+        selection_prefix: RenderableType = "",
     ) -> list[T]:
         """Async counterpart of :meth:`multi_select`.
 

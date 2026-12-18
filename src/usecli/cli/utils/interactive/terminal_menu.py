@@ -12,12 +12,15 @@ import signal as _signal
 import sys
 import threading
 from collections.abc import Callable
-from typing import Any, TypeVar, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 import simple_term_menu
 from simple_term_menu import TerminalMenu
 
 from usecli.cli.core.runtime import NonInteractiveError, is_json_mode
+
+if TYPE_CHECKING:
+    from rich.console import RenderableType
 
 T = TypeVar("T")
 
@@ -582,6 +585,29 @@ def _collect_selection(
     return selection
 
 
+def _render_styled_text(text: Any) -> Any:
+    """Render Rich markup, Text, or renderables to ANSI."""
+    if (
+        text is None
+        or (isinstance(text, str) and not text)
+        or isinstance(text, (list, tuple))
+    ):
+        return text
+    from io import StringIO
+
+    from rich.console import Console
+
+    buffer = StringIO()
+    Console(
+        file=buffer,
+        force_terminal=True,
+        color_system="truecolor",
+        highlight=False,
+        markup=True,
+    ).print(text, end="", soft_wrap=True)
+    return buffer.getvalue()
+
+
 def _show_selection_summary(
     title: str | None,
     selection: list[T],
@@ -665,7 +691,7 @@ async def _show_terminal_menu_async(menu: Any) -> Any:
 
 def terminal_menu(
     options: list[T],
-    title: str | None = None,
+    title: RenderableType | None = None,
     *,
     multi_select: bool = False,
     search: bool = False,
@@ -682,13 +708,14 @@ def terminal_menu(
     accept_keys: tuple[str, ...] = ("enter",),
     show_title: bool = True,
     show_selection: bool = True,
-    selection_prefix: str = "",
+    selection_prefix: RenderableType = "",
 ) -> list[T]:
     """Display an interactive terminal menu.
 
     Args:
         options: List of items to display in the menu.
-        title: Optional title displayed above the menu.
+        title: Optional title displayed above the menu. Accepts Rich markup,
+            Rich ``Text``/renderables, or inline ANSI.
         multi_select: If True, allow selecting multiple items with spacebar.
                      If False, only single selection allowed.
         search: If True, enable interactive search.
@@ -712,6 +739,7 @@ def terminal_menu(
         show_selection: If True, print the selected item or items after the
             menu closes. Defaults to True.
         selection_prefix: Prefix printed before each selected item line.
+            Accepts Rich markup, Rich ``Text``/renderables, or inline ANSI.
             Defaults to ``""``.
 
     Returns:
@@ -734,9 +762,10 @@ def terminal_menu(
     if not options:
         return []
 
+    display_title = _render_styled_text(title)
     menu = _build_menu(
         options,
-        title,
+        display_title,
         multi_select=multi_select,
         search=search,
         search_key=search_key,
@@ -759,11 +788,11 @@ def terminal_menu(
         multi_select=multi_select,
     )
     _show_selection_summary(
-        title,
+        display_title,
         selection,
         show_title=show_title,
         show_selection=show_selection,
-        selection_prefix=selection_prefix,
+        selection_prefix=_render_styled_text(selection_prefix),
         title_style=title_style,
     )
     return selection
@@ -771,7 +800,7 @@ def terminal_menu(
 
 async def terminal_menu_async(
     options: list[T],
-    title: str | None = None,
+    title: RenderableType | None = None,
     *,
     multi_select: bool = False,
     search: bool = False,
@@ -788,7 +817,7 @@ async def terminal_menu_async(
     accept_keys: tuple[str, ...] = ("enter",),
     show_title: bool = True,
     show_selection: bool = True,
-    selection_prefix: str = "",
+    selection_prefix: RenderableType = "",
 ) -> list[T]:
     """Display an interactive terminal menu without blocking the event loop.
 
@@ -802,9 +831,10 @@ async def terminal_menu_async(
     if not options:
         return []
 
+    display_title = _render_styled_text(title)
     menu = _build_menu(
         options,
-        title,
+        display_title,
         multi_select=multi_select,
         search=search,
         search_key=search_key,
@@ -827,11 +857,11 @@ async def terminal_menu_async(
         multi_select=multi_select,
     )
     _show_selection_summary(
-        title,
+        display_title,
         selection,
         show_title=show_title,
         show_selection=show_selection,
-        selection_prefix=selection_prefix,
+        selection_prefix=_render_styled_text(selection_prefix),
         title_style=title_style,
     )
     return selection
