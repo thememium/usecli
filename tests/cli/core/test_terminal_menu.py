@@ -1397,3 +1397,79 @@ class TestAsyncMenuPatches:
             patch.object(tm.os, "read", return_value=b"Q"),
         ):
             assert tm.TerminalMenu._read_next_key(menu, ignore_case=True) == "q"
+
+
+class TestSelectionSummary:
+    @staticmethod
+    def _menu(monkeypatch, result):
+        menu = Mock()
+        menu.show.return_value = result
+        menu.chosen_accept_key = None
+        monkeypatch.setattr(tm, "TerminalMenu", Mock(return_value=menu))
+        return menu
+
+    def test_default_prints_title_then_selected_item(self, capsys, monkeypatch):
+        self._menu(monkeypatch, 1)
+        result = terminal_menu(["one", "two", "three"], title="Hello World")
+        assert result == ["two"]
+        assert capsys.readouterr().out == "Hello World\ntwo\n"
+
+    def test_multi_select_prints_each_selected_item(self, capsys, monkeypatch):
+        self._menu(monkeypatch, (0, 2))
+        terminal_menu(["one", "two", "three"], title="Pick many", multi_select=True)
+        assert capsys.readouterr().out == "Pick many\none\nthree\n"
+
+    def test_hide_title(self, capsys, monkeypatch):
+        self._menu(monkeypatch, 0)
+        terminal_menu(["one", "two"], title="Hello World", show_title=False)
+        assert capsys.readouterr().out == "one\n"
+
+    def test_hide_selection(self, capsys, monkeypatch):
+        self._menu(monkeypatch, 0)
+        terminal_menu(["one", "two"], title="Hello World", show_selection=False)
+        assert capsys.readouterr().out == "Hello World\n"
+
+    def test_hide_both_prints_nothing(self, capsys, monkeypatch):
+        self._menu(monkeypatch, 0)
+        terminal_menu(
+            ["one", "two"],
+            title="Hello World",
+            show_title=False,
+            show_selection=False,
+        )
+        assert capsys.readouterr().out == ""
+
+    def test_cancelled_menu_prints_nothing(self, capsys, monkeypatch):
+        self._menu(monkeypatch, None)
+        terminal_menu(["one", "two"], title="Hello World")
+        assert capsys.readouterr().out == ""
+
+    def test_title_without_title_prints_selection_only(self, capsys, monkeypatch):
+        self._menu(monkeypatch, 0)
+        terminal_menu(["one", "two"])
+        assert capsys.readouterr().out == "one\n"
+
+    def test_title_style_applies_to_each_title_line(self, capsys, monkeypatch):
+        self._menu(monkeypatch, 0)
+        terminal_menu(
+            ["one"],
+            title="Line 1\nLine 2",
+            title_style="\033[36m",
+            show_selection=False,
+        )
+        assert (
+            capsys.readouterr().out == "\033[36mLine 1\033[0m\n\033[36mLine 2\033[0m\n"
+        )
+
+    def test_async_menu_prints_title_and_selection(self, capsys, monkeypatch):
+        menu = Mock()
+        menu.show.return_value = 1
+        menu.chosen_accept_key = None
+        monkeypatch.setattr(tm, "TerminalMenu", Mock(return_value=menu))
+
+        result = asyncio.run(
+            tm.terminal_menu_async(["one", "two"], title="Hello World")
+        )
+
+        assert result == ["two"]
+        assert capsys.readouterr().out == "Hello World\ntwo\n"

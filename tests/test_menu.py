@@ -17,13 +17,33 @@ class TestMenuSelect:
         result = Menu.select(["option_a", "option_b"], title="Pick one")
         assert result == "option_a"
         mock_menu.assert_called_once_with(
-            ["option_a", "option_b"], title="Pick one", multi_select=False
+            ["option_a", "option_b"],
+            title="Pick one",
+            multi_select=False,
+            show_title=True,
+            show_selection=True,
         )
 
     @patch("usecli.menu.terminal_menu", return_value=[])
     def test_select_returns_none_when_cancelled(self, mock_menu):
         result = Menu.select(["option_a", "option_b"])
         assert result is None
+
+    @patch("usecli.menu.terminal_menu", return_value=["option_a"])
+    def test_select_forwards_display_options(self, mock_menu):
+        Menu.select(
+            ["option_a"],
+            title="Pick one",
+            show_title=False,
+            show_selection=False,
+        )
+        mock_menu.assert_called_once_with(
+            ["option_a"],
+            title="Pick one",
+            multi_select=False,
+            show_title=False,
+            show_selection=False,
+        )
 
     @patch("usecli.menu.is_json_mode", return_value=True)
     def test_select_raises_in_json_mode(self, mock_json):
@@ -37,7 +57,11 @@ class TestMenuMultiSelect:
         result = Menu.multi_select(["a", "b", "c"], title="Pick many")
         assert result == ["a", "c"]
         mock_menu.assert_called_once_with(
-            ["a", "b", "c"], title="Pick many", multi_select=True
+            ["a", "b", "c"],
+            title="Pick many",
+            multi_select=True,
+            show_title=True,
+            show_selection=True,
         )
 
     @patch("usecli.menu.terminal_menu", return_value=[])
@@ -60,13 +84,36 @@ class TestMenuAsync:
         )
         assert result == "option_a"
         mock_menu.assert_awaited_once_with(
-            ["option_a", "option_b"], title="Pick one", multi_select=False
+            ["option_a", "option_b"],
+            title="Pick one",
+            multi_select=False,
+            show_title=True,
+            show_selection=True,
         )
 
     @patch("usecli.menu.terminal_menu_async", new_callable=AsyncMock)
     def test_select_async_returns_none_when_cancelled(self, mock_menu):
         mock_menu.return_value = []
         assert asyncio.run(Menu.select_async(["option_a"])) is None
+
+    @patch("usecli.menu.terminal_menu_async", new_callable=AsyncMock)
+    def test_select_async_forwards_display_options(self, mock_menu):
+        mock_menu.return_value = ["option_a"]
+        asyncio.run(
+            Menu.select_async(
+                ["option_a"],
+                title="Pick one",
+                show_title=False,
+                show_selection=False,
+            )
+        )
+        mock_menu.assert_awaited_once_with(
+            ["option_a"],
+            title="Pick one",
+            multi_select=False,
+            show_title=False,
+            show_selection=False,
+        )
 
     @patch("usecli.menu.is_json_mode", return_value=True)
     def test_select_async_raises_in_json_mode(self, mock_json):
@@ -81,7 +128,11 @@ class TestMenuAsync:
         )
         assert result == ["a", "c"]
         mock_menu.assert_awaited_once_with(
-            ["a", "b", "c"], title="Pick many", multi_select=True
+            ["a", "b", "c"],
+            title="Pick many",
+            multi_select=True,
+            show_title=True,
+            show_selection=True,
         )
 
     @patch("usecli.menu.is_json_mode", return_value=True)
