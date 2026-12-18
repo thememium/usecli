@@ -582,6 +582,31 @@ def _collect_selection(
     return selection
 
 
+def _show_selection_summary(
+    title: str | None,
+    selection: list[T],
+    *,
+    show_title: bool,
+    show_selection: bool,
+    title_style: str | None = None,
+) -> None:
+    """Print the retained title and selected items after the menu closes."""
+    if not selection:
+        return
+    lines: list[str] = []
+    if show_title and isinstance(title, str) and title:
+        if title_style:
+            lines.extend(f"{title_style}{line}\033[0m" for line in title.split("\n"))
+        else:
+            lines.append(title)
+    if show_selection:
+        lines.extend(str(item) for item in selection)
+    if not lines:
+        return
+    sys.stdout.write("\n".join(lines) + "\n")
+    sys.stdout.flush()
+
+
 async def _show_terminal_menu_async(menu: Any) -> Any:
     loop = asyncio.get_running_loop()
     cancel_event = threading.Event()
@@ -654,6 +679,8 @@ def terminal_menu(
     clear_screen: bool | None = None,
     clear_menu_on_exit: bool | None = None,
     accept_keys: tuple[str, ...] = ("enter",),
+    show_title: bool = True,
+    show_selection: bool = True,
 ) -> list[T]:
     """Display an interactive terminal menu.
 
@@ -678,6 +705,10 @@ def terminal_menu(
         accept_keys: Keys that accept the menu. Defaults to ``("enter",)``;
             add ``"tab"`` to let callers tell Tab from Enter via the returned
             selection's ``accept_key`` attribute.
+        show_title: If True, print the title after the menu closes. Defaults
+            to True.
+        show_selection: If True, print the selected item or items after the
+            menu closes. Defaults to True.
 
     Returns:
         List of selected items (empty if cancelled or nothing selected).
@@ -717,12 +748,20 @@ def terminal_menu(
         accept_keys=accept_keys,
     )
     result = menu.show()
-    return _collect_selection(
+    selection = _collect_selection(
         options,
         menu,
         result,
         multi_select=multi_select,
     )
+    _show_selection_summary(
+        title,
+        selection,
+        show_title=show_title,
+        show_selection=show_selection,
+        title_style=title_style,
+    )
+    return selection
 
 
 async def terminal_menu_async(
@@ -742,6 +781,8 @@ async def terminal_menu_async(
     clear_screen: bool | None = None,
     clear_menu_on_exit: bool | None = None,
     accept_keys: tuple[str, ...] = ("enter",),
+    show_title: bool = True,
+    show_selection: bool = True,
 ) -> list[T]:
     """Display an interactive terminal menu without blocking the event loop.
 
@@ -773,9 +814,17 @@ async def terminal_menu_async(
         accept_keys=accept_keys,
     )
     result = await _show_terminal_menu_async(menu)
-    return _collect_selection(
+    selection = _collect_selection(
         options,
         menu,
         result,
         multi_select=multi_select,
     )
+    _show_selection_summary(
+        title,
+        selection,
+        show_title=show_title,
+        show_selection=show_selection,
+        title_style=title_style,
+    )
+    return selection
