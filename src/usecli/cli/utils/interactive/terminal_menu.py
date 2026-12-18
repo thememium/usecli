@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import builtins
+import os
 import re
+import select
 import shutil
+import signal as _signal
 import sys
+import threading
 from collections.abc import Callable
 from typing import Any, TypeVar, cast
 
@@ -30,6 +35,8 @@ class MenuSelection(list[T]):
 
 
 _PATCHED_SEARCH_LEN = False
+_PATCHED_CANCELLABLE_READ = False
+_PATCHED_THREAD_SIGNALS = False
 _PATCHED_VIM_PAGE_KEYS = False
 _PATCHED_VIM_SEARCH = False
 _PATCHED_THEME_STYLES = False
@@ -89,6 +96,80 @@ def _apply_safe_search_len_patch() -> None:
     search_class = cast(Any, TerminalMenu.Search)
     search_class.__len__ = _safe_search_len
     _PATCHED_SEARCH_LEN = True
+
+
+class _ThreadSafeSignal:
+    """Proxy ``signal`` so simple-term-menu can run in a worker thread.
+
+    ``TerminalMenu.show`` installs a ``SIGWINCH`` handler, which Python only
+    allows on the main thread. Async menus run in a worker while the event loop
+    owns the main thread; resize events are handled by the async runner instead.
+    """
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(_signal, name)
+
+    def signal(self, signum: int, handler: Any) -> Any:
+        if threading.current_thread() is not threading.main_thread():
+            return None
+        return _signal.signal(signum, handler)
+
+
+def _apply_thread_signal_patch() -> None:
+    global _PATCHED_THREAD_SIGNALS
+    if _PATCHED_THREAD_SIGNALS:
+        return
+
+    setattr(simple_term_menu, "signal", _ThreadSafeSignal())  # noqa: B010
+    _PATCHED_THREAD_SIGNALS = True
+
+
+def _apply_cancellable_read_patch() -> None:
+    """Make simple-term-menu's key read poll a cancellation event.
+
+    Async menus run ``show()`` in a worker thread. When the awaiting task is
+    cancelled, a blocking ``os.read`` could never exit; polling lets the menu
+    unwind through its own cleanup path and restore the terminal.
+    """
+    global _PATCHED_CANCELLABLE_READ
+    if _PATCHED_CANCELLABLE_READ:
+        return
+
+    original_read_next_key = cast(
+        Callable[[TerminalMenu, bool], str], TerminalMenu._read_next_key
+    )
+
+    def _read_next_key_with_cancel(self: TerminalMenu, ignore_case: bool = True) -> str:
+        cancel_event = getattr(self, "_usecli_cancel_event", None)
+        if not isinstance(cancel_event, threading.Event):
+            return original_read_next_key(self, ignore_case)
+
+        codename = self._terminal_code_to_codename
+        tty_in = self._tty_in
+        assert codename is not None
+        assert tty_in is not None
+        self._reading_next_key = True
+        if self._paint_before_next_read:
+            self._paint_menu()
+            self._paint_before_next_read = False
+        fd = tty_in.fileno()
+        while not cancel_event.is_set():
+            ready, _, _ = select.select([fd], [], [], 0.05)
+            if ready:
+                break
+        if cancel_event.is_set():
+            self._reading_next_key = False
+            raise KeyboardInterrupt
+        code = os.read(fd, 80).decode("utf-8", errors="ignore")
+        self._reading_next_key = False
+        if code in codename:
+            return codename[code]
+        if ignore_case:
+            return code.lower()
+        return code
+
+    TerminalMenu._read_next_key = _read_next_key_with_cancel  # type: ignore[method-assign]
+    _PATCHED_CANCELLABLE_READ = True
 
 
 def _apply_vim_page_keys_patch() -> None:
@@ -351,15 +432,17 @@ def _apply_tty_fallback_patch() -> None:
 
 
 _apply_safe_search_len_patch()
+_apply_cancellable_read_patch()
 _apply_vim_page_keys_patch()
 _apply_vim_search_patch()
 _apply_theme_style_patch()
 _apply_ansi_width_patch()
 _apply_colored_entries_patch()
 _apply_tty_fallback_patch()
+_apply_thread_signal_patch()
 
 
-def terminal_menu(
+def _build_menu(
     options: list[T],
     title: str | None = None,
     *,
@@ -376,52 +459,7 @@ def terminal_menu(
     clear_screen: bool | None = None,
     clear_menu_on_exit: bool | None = None,
     accept_keys: tuple[str, ...] = ("enter",),
-) -> list[T]:
-    """Display an interactive terminal menu.
-
-    Args:
-        options: List of items to display in the menu.
-        title: Optional title displayed above the menu.
-        multi_select: If True, allow selecting multiple items with spacebar.
-                     If False, only single selection allowed.
-        search: If True, enable interactive search.
-        search_key: Key to activate search. Use None to search on any letter key.
-        vim_search: If True, vim-style search input: escape or enter exits
-            search input but keeps the filter, ``/`` edits it again and
-            ``ctrl-u`` clears it.
-            j/k navigate while search input is inactive.
-        show_search_hint: If True, show the search hint text when search is enabled.
-        status_bar: Optional status bar text shown below the menu.
-        preview_command: Optional preview command or callable to render a preview.
-        preview_size: Optional preview size as a fraction of terminal height.
-        title_style: Optional ANSI sequence used to color the title.
-        entry_renderer: Optional callable that styles a menu entry for display.
-            It is skipped for the active row and while a search is active.
-        accept_keys: Keys that accept the menu. Defaults to ``("enter",)``;
-            add ``"tab"`` to let callers tell Tab from Enter via the returned
-            selection's ``accept_key`` attribute.
-
-    Returns:
-        List of selected items (empty if cancelled or nothing selected).
-        - Single select: Returns list with one item, or empty list if cancelled.
-        - Multi select: Returns list with all selected items, or empty list.
-
-    Example:
-        >>> # Single select
-        >>> choices = show_menu(["option1", "option2", "option3"], title="Pick one:")
-        >>> if choices:
-        ...     print(f"You chose: {choices[0]}")
-        >>>
-        >>> # Multi select
-        >>> choices = show_menu(["a", "b", "c"], title="Pick many:", multi_select=True)
-        >>> print(f"You chose: {choices}")
-    """
-    if is_json_mode():
-        raise NonInteractiveError("Interactive menu is unavailable in JSON mode")
-    if not options:
-        return []
-
-    # Convert options to strings for display
+) -> Any:
     display_options = [str(opt) for opt in options]
 
     preview_command_value = preview_command
@@ -512,8 +550,16 @@ def terminal_menu(
         if view_obj is not None:
             view_obj._usecli_entry_renderer = entry_renderer
 
-    result = menu.show()
+    return menu
 
+
+def _collect_selection(
+    options: list[T],
+    menu: Any,
+    result: Any,
+    *,
+    multi_select: bool,
+) -> MenuSelection[T]:
     selection: MenuSelection[T] = MenuSelection()
     selection.accept_key = getattr(menu, "chosen_accept_key", None)
 
@@ -534,3 +580,202 @@ def terminal_menu(
         selection.append(options[result])
 
     return selection
+
+
+async def _show_terminal_menu_async(menu: Any) -> Any:
+    loop = asyncio.get_running_loop()
+    cancel_event = threading.Event()
+    menu._usecli_cancel_event = cancel_event
+    future: asyncio.Future[Any] = loop.create_future()
+
+    def _set_result(result: Any) -> None:
+        if not future.done():
+            future.set_result(result)
+
+    def _set_exception(error: BaseException) -> None:
+        if not future.done():
+            future.set_exception(error)
+
+    def _run() -> None:
+        try:
+            result = menu.show()
+        except BaseException as error:  # noqa: BLE001 - forward cancellations too
+            loop.call_soon_threadsafe(_set_exception, error)
+        else:
+            loop.call_soon_threadsafe(_set_result, result)
+
+    thread = threading.Thread(
+        target=_run,
+        name="usecli-terminal-menu",
+        daemon=True,
+    )
+    thread.start()
+
+    resize_signal: int | None = getattr(_signal, "SIGWINCH", None)
+    resize_installed = False
+    if resize_signal is not None:
+
+        def _handle_resize() -> None:
+            if getattr(menu, "_reading_next_key", False):
+                menu._paint_menu()
+            else:
+                menu._paint_before_next_read = True
+
+        try:
+            loop.add_signal_handler(resize_signal, _handle_resize)
+            resize_installed = True
+        except (NotImplementedError, RuntimeError, ValueError):
+            pass
+
+    try:
+        return await future
+    finally:
+        if resize_installed and resize_signal is not None:
+            loop.remove_signal_handler(resize_signal)
+        if thread.is_alive():
+            cancel_event.set()
+            thread.join(timeout=2.0)
+
+
+def terminal_menu(
+    options: list[T],
+    title: str | None = None,
+    *,
+    multi_select: bool = False,
+    search: bool = False,
+    search_key: str | None = "/",
+    vim_search: bool = False,
+    show_search_hint: bool = True,
+    status_bar: str | None = None,
+    preview_command: Callable[[str], str] | str | None = None,
+    preview_size: float | None = 0.70,
+    title_style: str | None = None,
+    entry_renderer: Callable[[str], str] | None = None,
+    clear_screen: bool | None = None,
+    clear_menu_on_exit: bool | None = None,
+    accept_keys: tuple[str, ...] = ("enter",),
+) -> list[T]:
+    """Display an interactive terminal menu.
+
+    Args:
+        options: List of items to display in the menu.
+        title: Optional title displayed above the menu.
+        multi_select: If True, allow selecting multiple items with spacebar.
+                     If False, only single selection allowed.
+        search: If True, enable interactive search.
+        search_key: Key to activate search. Use None to search on any letter key.
+        vim_search: If True, vim-style search input: escape or enter exits
+            search input but keeps the filter, ``/`` edits it again and
+            ``ctrl-u`` clears it.
+            j/k navigate while search input is inactive.
+        show_search_hint: If True, show the search hint text when search is enabled.
+        status_bar: Optional status bar text shown below the menu.
+        preview_command: Optional preview command or callable to render a preview.
+        preview_size: Optional preview size as a fraction of terminal height.
+        title_style: Optional ANSI sequence used to color the title.
+        entry_renderer: Optional callable that styles a menu entry for display.
+            It is skipped for the active row and while a search is active.
+        accept_keys: Keys that accept the menu. Defaults to ``("enter",)``;
+            add ``"tab"`` to let callers tell Tab from Enter via the returned
+            selection's ``accept_key`` attribute.
+
+    Returns:
+        List of selected items (empty if cancelled or nothing selected).
+        - Single select: Returns list with one item, or empty list if cancelled.
+        - Multi select: Returns list with all selected items, or empty list.
+
+    Example:
+        >>> # Single select
+        >>> choices = show_menu(["option1", "option2", "option3"], title="Pick one:")
+        >>> if choices:
+        ...     print(f"You chose: {choices[0]}")
+        >>>
+        >>> # Multi select
+        >>> choices = show_menu(["a", "b", "c"], title="Pick many:", multi_select=True)
+        >>> print(f"You chose: {choices}")
+    """
+    if is_json_mode():
+        raise NonInteractiveError("Interactive menu is unavailable in JSON mode")
+    if not options:
+        return []
+
+    menu = _build_menu(
+        options,
+        title,
+        multi_select=multi_select,
+        search=search,
+        search_key=search_key,
+        vim_search=vim_search,
+        show_search_hint=show_search_hint,
+        status_bar=status_bar,
+        preview_command=preview_command,
+        preview_size=preview_size,
+        title_style=title_style,
+        entry_renderer=entry_renderer,
+        clear_screen=clear_screen,
+        clear_menu_on_exit=clear_menu_on_exit,
+        accept_keys=accept_keys,
+    )
+    result = menu.show()
+    return _collect_selection(
+        options,
+        menu,
+        result,
+        multi_select=multi_select,
+    )
+
+
+async def terminal_menu_async(
+    options: list[T],
+    title: str | None = None,
+    *,
+    multi_select: bool = False,
+    search: bool = False,
+    search_key: str | None = "/",
+    vim_search: bool = False,
+    show_search_hint: bool = True,
+    status_bar: str | None = None,
+    preview_command: Callable[[str], str] | str | None = None,
+    preview_size: float | None = 0.70,
+    title_style: str | None = None,
+    entry_renderer: Callable[[str], str] | None = None,
+    clear_screen: bool | None = None,
+    clear_menu_on_exit: bool | None = None,
+    accept_keys: tuple[str, ...] = ("enter",),
+) -> list[T]:
+    """Display an interactive terminal menu without blocking the event loop.
+
+    Accepts the same options and returns the same selections as
+    :func:`terminal_menu`. Terminal I/O runs in a worker thread while the
+    awaiting event loop keeps processing other tasks. Cancelling the awaiting
+    task unwinds the menu and restores the terminal.
+    """
+    if is_json_mode():
+        raise NonInteractiveError("Interactive menu is unavailable in JSON mode")
+    if not options:
+        return []
+
+    menu = _build_menu(
+        options,
+        title,
+        multi_select=multi_select,
+        search=search,
+        search_key=search_key,
+        vim_search=vim_search,
+        show_search_hint=show_search_hint,
+        status_bar=status_bar,
+        preview_command=preview_command,
+        preview_size=preview_size,
+        title_style=title_style,
+        entry_renderer=entry_renderer,
+        clear_screen=clear_screen,
+        clear_menu_on_exit=clear_menu_on_exit,
+        accept_keys=accept_keys,
+    )
+    result = await _show_terminal_menu_async(menu)
+    return _collect_selection(
+        options,
+        menu,
+        result,
+        multi_select=multi_select,
+    )

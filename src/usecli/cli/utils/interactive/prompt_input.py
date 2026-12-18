@@ -116,11 +116,13 @@ async def _ask_inline_async(
     *,
     markup: bool,
     emoji: bool,
+    password: bool = False,
 ) -> str:
     from prompt_toolkit.formatted_text import ANSI
 
     rendered = _render_prompt(console, prompt, markup=markup, emoji=emoji)
-    return await _prompt_session().prompt_async(ANSI(rendered))
+    kwargs = {"is_password": True} if password else {}
+    return await _prompt_session().prompt_async(ANSI(rendered), **kwargs)
 
 
 async def prompt_input_async(
@@ -136,10 +138,10 @@ async def prompt_input_async(
 
     Uses prompt_toolkit's native coroutine on the running loop so the caller
     never starts a nested event loop. Contexts that the inline editor does
-    not own (passwords, explicit streams, non-terminals) still go through
-    Rich's own input in a worker thread.
+    not own (explicit streams, non-terminals) still go through Rich's own
+    input in a worker thread.
     """
-    if password or stream is not None or not _can_prompt_inline(console):
+    if stream is not None or not _can_prompt_inline(console):
         return await asyncio.to_thread(
             console.input,
             prompt,
@@ -149,7 +151,13 @@ async def prompt_input_async(
             stream=stream,
         )
     try:
-        return await _ask_inline_async(console, prompt, markup=markup, emoji=emoji)
+        return await _ask_inline_async(
+            console,
+            prompt,
+            markup=markup,
+            emoji=emoji,
+            password=password,
+        )
     except ImportError:  # pragma: no cover - prompt_toolkit always installed
         return await asyncio.to_thread(
             console.input,
@@ -171,6 +179,13 @@ def edit_line(default: str = "") -> str:
     from prompt_toolkit.formatted_text import ANSI
 
     return _prompt_session().prompt(ANSI(""), default=default, **_prompt_kwargs())
+
+
+async def edit_line_async(default: str = "") -> str:
+    """Async counterpart of :func:`edit_line`."""
+    from prompt_toolkit.formatted_text import ANSI
+
+    return await _prompt_session().prompt_async(ANSI(""), default=default)
 
 
 def install_prompt_input() -> None:
@@ -219,4 +234,9 @@ def install_prompt_input() -> None:
     setattr(Console, "input", prompt_input)  # noqa: B010
 
 
-__all__ = ["edit_line", "install_prompt_input", "prompt_input_async"]
+__all__ = [
+    "edit_line",
+    "edit_line_async",
+    "install_prompt_input",
+    "prompt_input_async",
+]
