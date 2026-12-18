@@ -192,6 +192,47 @@ def test_prompt_input_async_falls_back_for_password() -> None:
     assert calls[0][1]["password"] is True
 
 
+def test_prompt_input_async_uses_hidden_prompt_for_password(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stream = use_tty(monkeypatch)
+    calls: list[dict[str, Any]] = []
+
+    class FakeSession:
+        async def prompt_async(self, message: Any, **kwargs: Any) -> str:
+            calls.append(kwargs)
+            return "secret"
+
+    monkeypatch.setattr(prompt_input, "_session", FakeSession())
+    console = Console(file=stream)
+
+    result = asyncio.run(
+        prompt_input.prompt_input_async(console, "Token", password=True)
+    )
+
+    assert result == "secret"
+    assert calls == [{"is_password": True}]
+
+
+def test_edit_line_async_prefills_the_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: dict[str, Any] = {}
+
+    class FakeSession:
+        async def prompt_async(self, message: Any, *, default: str = "") -> str:
+            calls["message"] = message
+            calls["default"] = default
+            return default + "--more"
+
+    monkeypatch.setattr(prompt_input, "_session", FakeSession())
+
+    assert asyncio.run(prompt_input.edit_line_async("usecli about ")) == (
+        "usecli about --more"
+    )
+    assert calls["default"] == "usecli about "
+
+
 def test_prompt_input_async_reads_supplied_stream() -> None:
     console = Console(file=io.StringIO())
     assert (

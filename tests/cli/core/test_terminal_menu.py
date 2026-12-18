@@ -1,7 +1,9 @@
 """Comprehensive tests for terminal_menu function."""
 
+import asyncio
 import importlib
 import os
+import threading
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
@@ -1164,3 +1166,234 @@ class TestTtyFallbackPatch:
     def test_other_paths_are_opened_directly(self):
         with tm._open_tty_with_fallback(__file__) as handle:
             assert "TestTtyFallbackPatch" in handle.read()
+
+
+class TestTerminalMenuAsync:
+    def test_empty_options_returns_empty_list(self):
+        assert asyncio.run(tm.terminal_menu_async([])) == []
+
+    def test_json_mode_raises(self):
+        with (
+            patch(
+                "usecli.cli.utils.interactive.terminal_menu.is_json_mode",
+                return_value=True,
+            ),
+            pytest.raises(tm.NonInteractiveError, match="menu"),
+        ):
+            asyncio.run(tm.terminal_menu_async(["A"]))
+
+    @patch("usecli.cli.utils.interactive.terminal_menu.TerminalMenu")
+    def test_single_select_returns_selection(self, mock_menu_class):
+        mock_menu_instance = Mock()
+        mock_menu_instance.show.return_value = 1
+        mock_menu_instance.chosen_accept_key = None
+        mock_menu_class.return_value = mock_menu_instance
+
+        result = asyncio.run(tm.terminal_menu_async(["Option A", "Option B"]))
+
+        assert result == ["Option B"]
+        assert isinstance(result, tm.MenuSelection)
+        mock_menu_instance.show.assert_called_once()
+
+    @patch("usecli.cli.utils.interactive.terminal_menu.TerminalMenu")
+    def test_multi_select_returns_selections(self, mock_menu_class):
+        mock_menu_instance = Mock()
+        mock_menu_instance.show.return_value = (0, 2)
+        mock_menu_instance.chosen_accept_key = None
+        mock_menu_class.return_value = mock_menu_instance
+
+        result = asyncio.run(tm.terminal_menu_async(["A", "B", "C"], multi_select=True))
+
+        assert result == ["A", "C"]
+
+    @patch("usecli.cli.utils.interactive.terminal_menu.TerminalMenu")
+    def test_show_exception_propagates(self, mock_menu_class):
+        mock_menu_instance = Mock()
+        mock_menu_instance.show.side_effect = RuntimeError("menu failed")
+        mock_menu_class.return_value = mock_menu_instance
+
+        with pytest.raises(RuntimeError, match="menu failed"):
+            asyncio.run(tm.terminal_menu_async(["A"]))
+
+    def test_cancellation_stops_worker_and_waits_for_cleanup(self):
+        started = threading.Event()
+        finished = threading.Event()
+
+        class BlockingMenu:
+            chosen_accept_key = None
+            _usecli_cancel_event: threading.Event
+
+            def show(self):
+                started.set()
+                assert self._usecli_cancel_event is not None
+                self._usecli_cancel_event.wait(timeout=2)
+                finished.set()
+
+        async def scenario():
+            task = asyncio.create_task(tm._show_terminal_menu_async(BlockingMenu()))
+            for _ in range(100):
+                if started.is_set():
+                    break
+                await asyncio.sleep(0.01)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+        asyncio.run(scenario())
+        assert finished.is_set()
+
+    def test_unsupported_resize_signal_is_ignored(self):
+        mock_menu_instance = Mock()
+        mock_menu_instance.show.return_value = 0
+        mock_menu_instance.chosen_accept_key = None
+
+        async def run() -> list[str]:
+            loop = asyncio.get_running_loop()
+
+            with (
+                patch.object(
+                    loop,
+                    "add_signal_handler",
+                    side_effect=NotImplementedError,
+                ),
+                patch(
+                    "usecli.cli.utils.interactive.terminal_menu.TerminalMenu",
+                    return_value=mock_menu_instance,
+                ),
+            ):
+                return await tm.terminal_menu_async(["A"])
+
+        assert asyncio.run(run()) == ["A"]
+
+    def test_resize_handler_paints_or_marks_repaint(self):
+        handlers = []
+
+        mock_menu_instance = Mock()
+        mock_menu_instance.show.return_value = 0
+        mock_menu_instance.chosen_accept_key = None
+        mock_menu_instance._reading_next_key = False
+        mock_menu_instance._paint_before_next_read = False
+
+        async def run() -> None:
+            loop = asyncio.get_running_loop()
+            original_add = loop.add_signal_handler
+
+            def capture_add(sig, callback, *args):
+                handlers.append(callback)
+                return original_add(sig, callback, *args)
+
+            with (
+                patch.object(loop, "add_signal_handler", new=capture_add),
+                patch(
+                    "usecli.cli.utils.interactive.terminal_menu.TerminalMenu",
+                    return_value=mock_menu_instance,
+                ),
+            ):
+                await tm.terminal_menu_async(["A"])
+
+        asyncio.run(run())
+        assert handlers
+        handlers[0]()
+        assert mock_menu_instance._paint_before_next_read is True
+        mock_menu_instance._reading_next_key = True
+        mock_menu_instance._paint_menu = Mock()
+        handlers[0]()
+        mock_menu_instance._paint_menu.assert_called_once_with()
+
+
+class TestAsyncMenuPatches:
+    def test_thread_signal_patch_is_idempotent(self):
+        tm._apply_thread_signal_patch()
+        current = tm.simple_term_menu.signal
+        tm._apply_thread_signal_patch()
+        assert tm.simple_term_menu.signal is current
+
+    def test_thread_safe_signal_skips_worker_install(self):
+        proxy = tm._ThreadSafeSignal()
+        sig = getattr(tm._signal, "SIGWINCH", 28)
+        handler = lambda: None
+        with patch.object(tm._signal, "signal", return_value="previous") as mock:
+            results = []
+            thread = threading.Thread(
+                target=lambda: results.append(proxy.signal(sig, handler))
+            )
+            thread.start()
+            thread.join()
+            assert results == [None]
+            mock.assert_not_called()
+            assert proxy.signal(sig, handler) == "previous"
+            mock.assert_called_once_with(sig, handler)
+        assert proxy.SIGWINCH == getattr(tm._signal, "SIGWINCH", 28)
+
+    def test_cancellable_read_patch_is_idempotent(self):
+        tm._apply_cancellable_read_patch()
+        method = tm.TerminalMenu._read_next_key
+        tm._apply_cancellable_read_patch()
+        assert tm.TerminalMenu._read_next_key is method
+
+    def test_read_next_key_with_cancel_event_raises(self):
+        menu = Mock()
+        menu._terminal_code_to_codename = {}
+        menu._tty_in = Mock()
+        menu._tty_in.fileno.return_value = 0
+        menu._reading_next_key = False
+        menu._paint_before_next_read = False
+        menu._paint_menu = Mock()
+        menu._search = False
+        menu._search_key = None
+        menu._vim_search_mode = False
+        cancel_event = threading.Event()
+        cancel_event.set()
+        menu._usecli_cancel_event = cancel_event
+
+        with pytest.raises(KeyboardInterrupt):
+            tm.TerminalMenu._read_next_key(menu, ignore_case=False)
+        assert menu._reading_next_key is False
+
+    def test_read_next_key_with_cancel_event_reads_key(self):
+        menu = Mock()
+        menu._terminal_code_to_codename = {"y": "enter"}
+        menu._tty_in = Mock()
+        menu._tty_in.fileno.return_value = 7
+        menu._reading_next_key = False
+        menu._paint_before_next_read = True
+        menu._paint_menu = Mock()
+        menu._search = False
+        menu._search_key = None
+        menu._vim_search_mode = False
+        menu._usecli_cancel_event = threading.Event()
+
+        with (
+            patch.object(
+                tm.select,
+                "select",
+                return_value=([7], [], []),
+            ),
+            patch.object(tm.os, "read", return_value=b"y"),
+        ):
+            assert tm.TerminalMenu._read_next_key(menu, ignore_case=True) == "enter"
+
+        menu._paint_menu.assert_called_once_with()
+        assert menu._reading_next_key is False
+
+        menu._usecli_cancel_event = threading.Event()
+        with (
+            patch.object(
+                tm.select,
+                "select",
+                return_value=([7], [], []),
+            ),
+            patch.object(tm.os, "read", return_value=b"Z"),
+        ):
+            assert tm.TerminalMenu._read_next_key(menu, ignore_case=False) == "Z"
+
+        menu._usecli_cancel_event = threading.Event()
+        with (
+            patch.object(
+                tm.select,
+                "select",
+                return_value=([7], [], []),
+            ),
+            patch.object(tm.os, "read", return_value=b"Q"),
+        ):
+            assert tm.TerminalMenu._read_next_key(menu, ignore_case=True) == "q"
