@@ -242,7 +242,9 @@ choices = await Menu.multi_select_async(["one", "two", "three"])
 (types, choices, password, mask, single-key). The raw Rich prompt classes in
 `usecli.rich` also expose `ask_async`. Menus keep the title and selected
 item(s) printed after they close; pass `show_title=False` and/or
-`show_selection=False` to hide either.
+`show_selection=False` to hide either, and `selection_prefix="Selected item: "`
+to label each selected item line. `title` and `selection_prefix` accept Rich
+markup (including theme colors), Rich `Text`/renderables, or inline ANSI.
 
 Rich renderables are re-exported, so commands never import `rich` directly:
 
