@@ -1,6 +1,22 @@
 # Changelog
 
 
+## v0.2.15
+
+[compare changes](https://github.com/thememium/usecli/compare/v0.2.14...v0.2.15)
+
+### 🚀 Enhancements
+
+- **async:** Add non‑blocking prompt, menu and progress APIs ([#23](https://github.com/thememium/usecli/pull/23))
+- **usecli:** Add custom style and name to Spinner ([7024e78](https://github.com/thememium/usecli/commit/7024e78))
+- **colors:** Add resolve_style to map semantic color names and basic color words ([3a663b5](https://github.com/thememium/usecli/commit/3a663b5))
+- **progress:** Add theme style support to ProgressBar ([c9085c8](https://github.com/thememium/usecli/commit/c9085c8))
+- **menu:** Add color, visibility, and styling options to menus ([#24](https://github.com/thememium/usecli/pull/24))
+
+### ❤️ Contributors
+
+- Edward Boswell ([@thememium](https://github.com/thememium))
+
 ## v0.2.14
 
 [compare changes](https://github.com/thememium/usecli/compare/v0.2.13...v0.2.14)
