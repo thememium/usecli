@@ -183,7 +183,7 @@ if Confirm.ask("Continue?"):
 
 In async code use `await Prompt.ask_async(...)`, `await Confirm.ask_async(...)`, `await Menu.select_async(...)`, and `await Menu.multi_select_async(...)` with the same arguments. Menus keep the title and selected item(s) printed after they close; pass `show_title=False` and/or `show_selection=False` to hide either, and `selection_prefix` to prefix each selected item line; both accept Rich markup, Rich `Text`/renderables, or inline ANSI. Rich `Live`, `Status`, and `Progress` support `async with`; `Prompt`/`Confirm` from `usecli.rich` expose `ask_async`; `track_async` and `Progress.track_async` iterate sync or async iterables. Pure renderables such as `Markdown`, `Syntax`, `Table`, and `Tree` are synchronous and work unchanged inside async code.
 
-All four menu methods (sync/async single/multi) accept `show_title`, `show_selection`, `selection_prefix`, and styled `title`/prefix values (Rich markup, Rich `Text`/renderables, inline ANSI):
+All four menu methods (sync/async single/multi) accept `show_title`, `show_selection`, `selection_prefix`, styled `title`/prefix values (Rich markup, Rich `Text`/renderables, inline ANSI), `selector` (active-row icon string, default `"> "`), `selector_style`, and `highlight_style` (theme color words or Rich style syntax):
 
 ```python
 from rich.text import Text
@@ -193,11 +193,15 @@ choice = await Menu.select_async(
     ["1", "2", "3"],
     title=Text.from_markup("[bold]Hello World[/]"),
     selection_prefix="[bold]Selected:[/] ",
+    selector="→ ",
+    selector_style="bold accent",
+    highlight_style="bold black on accent",
 )
 choices = await Menu.multi_select_async(
     ["one", "two", "three"],
     title="[bold]Pick many[/]",
     selection_prefix="[bold]Selected:[/] ",
+    selector="› ",
     show_title=False,
     show_selection=True,
 )
@@ -378,4 +382,4 @@ usecli upgrade --help
 - `--check` — Only check for updates; do not install anything.
 - `--force` — Upgrade even when already up to date and skip the confirmation prompt.
 
-<!-- usecli-skill: name=usecli hash=796e35d902b693e6b084c278a19f999b7f9ae7508fa47e524bc75562e6afea69 -->
+<!-- usecli-skill: name=usecli hash=5c99c302a1347ef726834a8f7b47d3417d9e613aca30303ab6b98d76dd6e96b3 -->
