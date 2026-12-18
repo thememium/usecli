@@ -293,6 +293,8 @@ def _run_command_menu(
         title_style=COLOR.ANSI.SECONDARY,
         entry_renderer=entry_renderer,
         accept_keys=("enter", "tab"),
+        show_title=False,
+        show_selection=False,
     )
     if not selection:
         return None, False
@@ -668,6 +670,8 @@ def run_interactive(
         selected_options = terminal_menu(
             menu_options,
             multi_select=True,
+            show_title=False,
+            show_selection=False,
         )
 
         if not selected_options:
