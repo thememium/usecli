@@ -108,6 +108,17 @@ class Spinner:
             self._progress = None
             self._task_id = None
 
+    async def __aenter__(self) -> Self:
+        return self.__enter__()
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self.__exit__(exc_type, exc_value, traceback)
+
     def update(self, message: str) -> None:
         """Change the status message shown while the block runs.
 
@@ -203,6 +214,17 @@ class ProgressBar:
             self._progress.__exit__(exc_type, exc_value, traceback)
             self._progress = None
             self._task_id = None
+
+    async def __aenter__(self) -> Self:
+        return self.__enter__()
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self.__exit__(exc_type, exc_value, traceback)
 
     def advance(self, amount: float = 1) -> None:
         """Record ``amount`` completed steps.
