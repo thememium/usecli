@@ -31,6 +31,9 @@ class Menu:
         show_title: bool = True,
         show_selection: bool = True,
         selection_prefix: RenderableType = "",
+        highlight_style: str | None = None,
+        selector_style: str | None = None,
+        selector: str = "> ",
     ) -> T | None:
         """Display a single-select menu.
 
@@ -42,6 +45,12 @@ class Menu:
                 closes.
             selection_prefix: Prefix printed before the selected item line.
                 Accepts Rich markup, Rich ``Text``/renderables, or inline ANSI.
+            highlight_style: Optional style for the highlighted row using
+                theme color words or Rich style syntax, e.g.
+                ``"bold black on accent"``.
+            selector_style: Optional style for the selector icon using theme
+                color words or Rich style syntax.
+            selector: Active-row selector icon string. Defaults to ``"> "``.
 
         Returns:
             The selected item, or None if the user cancelled.
@@ -63,6 +72,9 @@ class Menu:
             show_title=show_title,
             show_selection=show_selection,
             selection_prefix=selection_prefix,
+            highlight_style=highlight_style,
+            selector_style=selector_style,
+            selector=selector,
         )
         return result[0] if result else None
 
@@ -74,12 +86,14 @@ class Menu:
         show_title: bool = True,
         show_selection: bool = True,
         selection_prefix: RenderableType = "",
+        highlight_style: str | None = None,
+        selector_style: str | None = None,
+        selector: str = "> ",
     ) -> T | None:
         """Async counterpart of :meth:`select`.
 
-        The event loop remains responsive while the menu waits for input;
-        ``show_title`` and ``show_selection`` behave the same as in
-        :meth:`select`.
+        The event loop remains responsive while the menu waits for input.
+        Accepts the same display and styling options as :meth:`select`.
 
         Example:
             >>> choice = await Menu.select_async(
@@ -96,6 +110,9 @@ class Menu:
             show_title=show_title,
             show_selection=show_selection,
             selection_prefix=selection_prefix,
+            highlight_style=highlight_style,
+            selector_style=selector_style,
+            selector=selector,
         )
         return result[0] if result else None
 
@@ -107,6 +124,9 @@ class Menu:
         show_title: bool = True,
         show_selection: bool = True,
         selection_prefix: RenderableType = "",
+        highlight_style: str | None = None,
+        selector_style: str | None = None,
+        selector: str = "> ",
     ) -> list[T]:
         """Display a multi-select menu.
 
@@ -118,6 +138,12 @@ class Menu:
                 closes.
             selection_prefix: Prefix printed before each selected item line.
                 Accepts Rich markup, Rich ``Text``/renderables, or inline ANSI.
+            highlight_style: Optional style for the highlighted row using
+                theme color words or Rich style syntax, e.g.
+                ``"bold black on accent"``.
+            selector_style: Optional style for the selector icon using theme
+                color words or Rich style syntax.
+            selector: Active-row selector icon string. Defaults to ``"> "``.
 
         Returns:
             List of selected items (empty if cancelled or nothing selected).
@@ -138,6 +164,9 @@ class Menu:
             show_title=show_title,
             show_selection=show_selection,
             selection_prefix=selection_prefix,
+            highlight_style=highlight_style,
+            selector_style=selector_style,
+            selector=selector,
         )
 
     @staticmethod
@@ -148,12 +177,14 @@ class Menu:
         show_title: bool = True,
         show_selection: bool = True,
         selection_prefix: RenderableType = "",
+        highlight_style: str | None = None,
+        selector_style: str | None = None,
+        selector: str = "> ",
     ) -> list[T]:
         """Async counterpart of :meth:`multi_select`.
 
-        The event loop remains responsive while the menu waits for input;
-        ``show_title`` and ``show_selection`` behave the same as in
-        :meth:`multi_select`.
+        The event loop remains responsive while the menu waits for input.
+        Accepts the same display and styling options as :meth:`multi_select`.
 
         Example:
             >>> choices = await Menu.multi_select_async(
@@ -170,6 +201,9 @@ class Menu:
             show_title=show_title,
             show_selection=show_selection,
             selection_prefix=selection_prefix,
+            highlight_style=highlight_style,
+            selector_style=selector_style,
+            selector=selector,
         )
 
 
