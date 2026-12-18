@@ -405,8 +405,7 @@ class Prompt:
                 password=True,
             )
         if single_key and _can_read_single_key():
-            return await asyncio.to_thread(
-                _ask_single_choice,
+            return await _ask_single_choice_async(
                 prompt,
                 choices=choices or [],
                 default=cast("str | None", default),
@@ -472,6 +471,38 @@ def _read_key() -> str:
     previous = termios.tcgetattr(fd)
     try:
         tty.setcbreak(fd, termios.TCSADRAIN)
+        data = os.read(fd, 1)
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, previous)
+    encoding = getattr(sys.stdin, "encoding", None) or "utf-8"
+    return data.decode(encoding, "ignore")
+
+
+async def _read_key_async() -> str:
+    """Async counterpart of :func:`_read_key` using loop readability."""
+    if sys.platform == "win32":
+        return await asyncio.to_thread(_read_key)
+
+    import os
+    import termios
+    import tty
+
+    fd = sys.stdin.fileno()
+    previous = termios.tcgetattr(fd)
+    loop = asyncio.get_running_loop()
+    ready: asyncio.Future[None] = loop.create_future()
+
+    def _mark_ready() -> None:
+        if not ready.done():
+            ready.set_result(None)
+
+    try:
+        tty.setcbreak(fd, termios.TCSADRAIN)
+        loop.add_reader(fd, _mark_ready)
+        try:
+            await ready
+        finally:
+            loop.remove_reader(fd)
         data = os.read(fd, 1)
     finally:
         termios.tcsetattr(fd, termios.TCSADRAIN, previous)
@@ -561,6 +592,53 @@ async def _ask_masked_async(
     return value if value else default
 
 
+_KEEP_READING = object()
+
+
+def _single_choice_prompt_text(
+    prompt: str,
+    *,
+    choices: list[str],
+    default: str | None,
+    case_sensitive: bool,
+    show_choices: bool,
+    show_default: bool,
+) -> Any:
+    return RichPrompt(
+        prompt,
+        console=console,
+        choices=choices,
+        case_sensitive=case_sensitive,
+        show_choices=show_choices,
+        show_default=show_default,
+    ).make_prompt(default)
+
+
+def _handle_single_choice_key(
+    key: str,
+    *,
+    choices: list[str],
+    default: str | None,
+    case_sensitive: bool,
+) -> Any:
+    if key == "\x03":
+        raise KeyboardInterrupt
+    if key in ("\r", "\n"):
+        if default is None:
+            return _KEEP_READING
+        console.print(default, markup=False)
+        return default
+    if key in ("\x04", ""):
+        console.print()
+        return default
+    for choice in choices:
+        if choice == key or (not case_sensitive and choice.lower() == key.lower()):
+            console.print(choice, markup=False)
+            return choice
+    # Ignore other keys (arrows, backspace, ...) and keep waiting.
+    return _KEEP_READING
+
+
 def _ask_single_choice(
     prompt: str,
     *,
@@ -571,32 +649,73 @@ def _ask_single_choice(
     show_default: bool,
 ) -> str | None:
     """Render a Rich choice prompt and return on the first valid keypress."""
-    prompt_text = RichPrompt(
+    prompt_text = _single_choice_prompt_text(
         prompt,
-        console=console,
         choices=choices,
+        default=default,
         case_sensitive=case_sensitive,
         show_choices=show_choices,
         show_default=show_default,
-    ).make_prompt(default)
+    )
     console.print(prompt_text, end="")
     while True:
-        key = _read_key()
-        if key == "\x03":
-            raise KeyboardInterrupt
-        if key in ("\r", "\n"):
-            if default is None:
-                continue
-            console.print(default, markup=False)
-            return default
-        if key in ("\x04", ""):
-            console.print()
-            return default
-        for choice in choices:
-            if choice == key or (not case_sensitive and choice.lower() == key.lower()):
-                console.print(choice, markup=False)
-                return choice
-        # Ignore other keys (arrows, backspace, ...) and keep waiting.
+        result = _handle_single_choice_key(
+            _read_key(),
+            choices=choices,
+            default=default,
+            case_sensitive=case_sensitive,
+        )
+        if result is not _KEEP_READING:
+            return result
+
+
+async def _ask_single_choice_async(
+    prompt: str,
+    *,
+    choices: list[str],
+    default: str | None,
+    case_sensitive: bool,
+    show_choices: bool,
+    show_default: bool,
+) -> str | None:
+    """Async counterpart of :func:`_ask_single_choice`."""
+    prompt_text = _single_choice_prompt_text(
+        prompt,
+        choices=choices,
+        default=default,
+        case_sensitive=case_sensitive,
+        show_choices=show_choices,
+        show_default=show_default,
+    )
+    console.print(prompt_text, end="")
+    while True:
+        result = _handle_single_choice_key(
+            await _read_key_async(),
+            choices=choices,
+            default=default,
+            case_sensitive=case_sensitive,
+        )
+        if result is not _KEEP_READING:
+            return result
+
+
+def _handle_single_key(key: str, *, default: bool) -> Any:
+    if key == "\x03":
+        raise KeyboardInterrupt
+    if key in ("y", "Y"):
+        console.print("y")
+        return True
+    if key in ("n", "N"):
+        console.print("n")
+        return False
+    if key in ("\r", "\n"):
+        console.print("y" if default else "n")
+        return default
+    if key in ("\x04", ""):
+        console.print()
+        return default
+    # Ignore other keys (arrows, backspace, ...) and keep waiting.
+    return _KEEP_READING
 
 
 def _ask_single_key(prompt: str, *, default: bool) -> bool:
@@ -604,22 +723,19 @@ def _ask_single_key(prompt: str, *, default: bool) -> bool:
     prompt_text = RichConfirm(prompt, console=console).make_prompt(default)
     console.print(prompt_text, end="")
     while True:
-        key = _read_key()
-        if key == "\x03":
-            raise KeyboardInterrupt
-        if key in ("y", "Y"):
-            console.print("y")
-            return True
-        if key in ("n", "N"):
-            console.print("n")
-            return False
-        if key in ("\r", "\n"):
-            console.print("y" if default else "n")
-            return default
-        if key in ("\x04", ""):
-            console.print()
-            return default
-        # Ignore other keys (arrows, backspace, ...) and keep waiting.
+        result = _handle_single_key(_read_key(), default=default)
+        if result is not _KEEP_READING:
+            return result
+
+
+async def _ask_single_key_async(prompt: str, *, default: bool) -> bool:
+    """Async counterpart of :func:`_ask_single_key`."""
+    prompt_text = RichConfirm(prompt, console=console).make_prompt(default)
+    console.print(prompt_text, end="")
+    while True:
+        result = _handle_single_key(await _read_key_async(), default=default)
+        if result is not _KEEP_READING:
+            return result
 
 
 class Confirm:
@@ -688,7 +804,7 @@ class Confirm:
         if is_json_mode():
             return default
         if single_key and _can_read_single_key():
-            return await asyncio.to_thread(_ask_single_key, prompt, default=default)
+            return await _ask_single_key_async(prompt, default=default)
         return await _ask_rich_async(RichConfirm, prompt, default=default)
 
 
