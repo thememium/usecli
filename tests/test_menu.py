@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -72,6 +73,24 @@ class TestMenuMultiSelect:
     def test_multi_select_returns_empty_when_cancelled(self, mock_menu):
         result = Menu.multi_select(["a", "b"])
         assert result == []
+
+    @patch("usecli.menu.terminal_menu", return_value=["a"])
+    def test_multi_select_forwards_display_options(self, mock_menu):
+        Menu.multi_select(
+            ["a", "b"],
+            title="Pick many",
+            show_title=False,
+            show_selection=False,
+            selection_prefix="Selected: ",
+        )
+        mock_menu.assert_called_once_with(
+            ["a", "b"],
+            title="Pick many",
+            multi_select=True,
+            show_title=False,
+            show_selection=False,
+            selection_prefix="Selected: ",
+        )
 
     @patch("usecli.menu.is_json_mode", return_value=True)
     def test_multi_select_raises_in_json_mode(self, mock_json):
@@ -143,7 +162,72 @@ class TestMenuAsync:
             selection_prefix="",
         )
 
+    @patch("usecli.menu.terminal_menu_async", new_callable=AsyncMock)
+    def test_multi_select_async_forwards_display_options(self, mock_menu):
+        mock_menu.return_value = ["a"]
+        asyncio.run(
+            Menu.multi_select_async(
+                ["a", "b"],
+                title="Pick many",
+                show_title=False,
+                show_selection=False,
+                selection_prefix="Selected: ",
+            )
+        )
+        mock_menu.assert_awaited_once_with(
+            ["a", "b"],
+            title="Pick many",
+            multi_select=True,
+            show_title=False,
+            show_selection=False,
+            selection_prefix="Selected: ",
+        )
+
     @patch("usecli.menu.is_json_mode", return_value=True)
     def test_multi_select_async_raises_in_json_mode(self, mock_json):
         with pytest.raises(NonInteractiveError, match="menu"):
             asyncio.run(Menu.multi_select_async(["a"]))
+
+
+def test_menu_forwards_styled_text_objects():
+    from rich.text import Text
+
+    title = Text.from_markup("[bold]Hello[/]")
+    prefix = Text.from_markup("[bold]Selected:[/] ")
+    with patch("usecli.menu.terminal_menu", return_value=["a"]) as mock_menu:
+        Menu.select(["a"], title=title, selection_prefix=prefix)
+
+    kwargs = mock_menu.call_args.kwargs
+    assert kwargs["title"] is title
+    assert kwargs["selection_prefix"] is prefix
+
+
+def test_sync_async_signatures_match():
+    assert inspect.signature(Menu.select) == inspect.signature(Menu.select_async)
+    assert inspect.signature(Menu.multi_select) == inspect.signature(
+        Menu.multi_select_async
+    )
+
+
+@pytest.mark.parametrize("method_name", ["select", "multi_select"])
+def test_sync_and_async_forward_identical_options(method_name):
+    sync_method = getattr(Menu, method_name)
+    async_method = getattr(Menu, f"{method_name}_async")
+    with (
+        patch("usecli.menu.terminal_menu", return_value=["a"]) as sync_menu,
+        patch("usecli.menu.terminal_menu_async", new_callable=AsyncMock) as async_menu,
+    ):
+        async_menu.return_value = ["a"]
+        kwargs = {
+            "title": "Pick one",
+            "show_title": False,
+            "show_selection": False,
+            "selection_prefix": "Selected: ",
+        }
+        sync_method(["a", "b"], **kwargs)
+        asyncio.run(async_method(["a", "b"], **kwargs))
+
+    await_call = async_menu.await_args
+    assert await_call is not None
+    assert sync_menu.call_args.args == await_call.args
+    assert sync_menu.call_args.kwargs == await_call.kwargs

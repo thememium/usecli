@@ -2,6 +2,7 @@
 
 import asyncio
 import importlib
+import inspect
 import os
 import threading
 from typing import Any, cast
@@ -44,6 +45,16 @@ class TestTerminalMenuEmptyOptions:
         """Test that empty options list returns empty list in multi_select mode."""
         result = terminal_menu([], multi_select=True)
         assert result == []
+
+    def test_json_mode_raises(self):
+        with (
+            patch(
+                "usecli.cli.utils.interactive.terminal_menu.is_json_mode",
+                return_value=True,
+            ),
+            pytest.raises(tm.NonInteractiveError, match="menu"),
+        ):
+            terminal_menu(["A"])
 
 
 class TestTerminalMenuSingleSelectMode:
@@ -1489,6 +1500,31 @@ class TestSelectionSummary:
             == "\x1b[36mHello\x1b[0m\n\x1b[33mSelected: \x1b[0mone\n"
         )
 
+    def test_multi_select_styled_title_and_prefix(self, capsys, monkeypatch):
+        self._menu(monkeypatch, (0, 2))
+        terminal_menu(
+            ["one", "two", "three"],
+            multi_select=True,
+            title=Text.from_markup("[bold]Pick many[/]"),
+            selection_prefix=Text.from_markup("[bold]Selected:[/] "),
+            show_title=False,
+            show_selection=True,
+        )
+        assert (
+            capsys.readouterr().out
+            == "\x1b[1mSelected:\x1b[0m one\n\x1b[1mSelected:\x1b[0m three\n"
+        )
+
+    def test_multi_select_can_hide_selection(self, capsys, monkeypatch):
+        self._menu(monkeypatch, (0, 2))
+        terminal_menu(
+            ["one", "two", "three"],
+            multi_select=True,
+            title="Pick many",
+            show_selection=False,
+        )
+        assert capsys.readouterr().out == "Pick many\n"
+
     def test_hide_title(self, capsys, monkeypatch):
         self._menu(monkeypatch, 0)
         terminal_menu(["one", "two"], title="Hello World", show_title=False)
@@ -1543,3 +1579,125 @@ class TestSelectionSummary:
 
         assert result == ["two"]
         assert capsys.readouterr().out == "Hello World\ntwo\n"
+
+
+class TestSyncAsyncParity:
+    def test_signatures_match(self):
+        assert inspect.signature(tm.terminal_menu) == inspect.signature(
+            tm.terminal_menu_async
+        )
+
+    @staticmethod
+    def _run(monkeypatch, capsys, *, use_async, result, options, kwargs):
+        menu = Mock()
+        menu.show.return_value = result
+        menu.chosen_accept_key = None
+        monkeypatch.setattr(tm, "TerminalMenu", Mock(return_value=menu))
+        if use_async:
+            selection = asyncio.run(tm.terminal_menu_async(options, **kwargs))
+        else:
+            selection = tm.terminal_menu(options, **kwargs)
+        return (
+            list(selection),
+            capsys.readouterr().out,
+            cast(Any, tm.TerminalMenu).call_args.kwargs,
+        )
+
+    @pytest.mark.parametrize(
+        ("result", "options", "kwargs"),
+        [
+            (1, ["one", "two"], {"title": "Hello World"}),
+            (
+                (0, 2),
+                ["one", "two", "three"],
+                {
+                    "multi_select": True,
+                    "title": "Pick",
+                    "selection_prefix": "Selected: ",
+                },
+            ),
+            (
+                0,
+                ["one"],
+                {
+                    "title": "[bold]Hello[/]",
+                    "selection_prefix": "[bold]Selected:[/] ",
+                },
+            ),
+            (
+                0,
+                ["one"],
+                {
+                    "title": Text.from_markup("[bold]Hello[/]"),
+                    "selection_prefix": Text.from_markup("[bold]Selected:[/] "),
+                },
+            ),
+            (
+                0,
+                ["one"],
+                {
+                    "title": "\x1b[36mHello\x1b[0m",
+                    "selection_prefix": "\x1b[33mSelected: \x1b[0m",
+                },
+            ),
+            (
+                0,
+                ["one", "two"],
+                {"title": "Hello", "show_title": False},
+            ),
+            (
+                0,
+                ["one", "two"],
+                {"title": "Hello", "show_selection": False},
+            ),
+            (
+                0,
+                ["one", "two"],
+                {"title": "Hello", "show_title": False, "show_selection": False},
+            ),
+            (
+                None,
+                ["one", "two"],
+                {"title": "Hello World"},
+            ),
+            (
+                0,
+                ["one"],
+                {
+                    "title": "Line 1\nLine 2",
+                    "title_style": "\033[36m",
+                    "show_selection": False,
+                },
+            ),
+            (
+                1,
+                ["one", "two"],
+                {
+                    "search": True,
+                    "status_bar": "Enter = select",
+                    "clear_menu_on_exit": False,
+                    "accept_keys": ("enter", "tab"),
+                },
+            ),
+        ],
+    )
+    def test_sync_and_async_render_identically(
+        self, capsys, monkeypatch, result, options, kwargs
+    ):
+        sync = self._run(
+            monkeypatch,
+            capsys,
+            use_async=False,
+            result=result,
+            options=options,
+            kwargs=kwargs,
+        )
+        async_ = self._run(
+            monkeypatch,
+            capsys,
+            use_async=True,
+            result=result,
+            options=options,
+            kwargs=kwargs,
+        )
+        assert sync == async_
