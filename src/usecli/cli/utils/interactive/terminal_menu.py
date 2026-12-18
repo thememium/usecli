@@ -634,6 +634,76 @@ def _show_selection_summary(
     sys.stdout.flush()
 
 
+def _prepare_terminal_menu(
+    options: list[T],
+    title: RenderableType | None,
+    *,
+    multi_select: bool,
+    search: bool,
+    search_key: str | None,
+    vim_search: bool,
+    show_search_hint: bool,
+    status_bar: str | None,
+    preview_command: Callable[[str], str] | str | None,
+    preview_size: float | None,
+    title_style: str | None,
+    entry_renderer: Callable[[str], str] | None,
+    clear_screen: bool | None,
+    clear_menu_on_exit: bool | None,
+    accept_keys: tuple[str, ...],
+) -> tuple[Any, Any]:
+    """Build the terminal menu and render its display title."""
+    display_title = _render_styled_text(title)
+    menu = _build_menu(
+        options,
+        display_title,
+        multi_select=multi_select,
+        search=search,
+        search_key=search_key,
+        vim_search=vim_search,
+        show_search_hint=show_search_hint,
+        status_bar=status_bar,
+        preview_command=preview_command,
+        preview_size=preview_size,
+        title_style=title_style,
+        entry_renderer=entry_renderer,
+        clear_screen=clear_screen,
+        clear_menu_on_exit=clear_menu_on_exit,
+        accept_keys=accept_keys,
+    )
+    return menu, display_title
+
+
+def _finalize_terminal_menu(
+    options: list[T],
+    menu: Any,
+    result: Any,
+    display_title: Any,
+    *,
+    multi_select: bool,
+    show_title: bool,
+    show_selection: bool,
+    selection_prefix: RenderableType,
+    title_style: str | None,
+) -> MenuSelection[T]:
+    """Collect the selection and print any requested summary lines."""
+    selection = _collect_selection(
+        options,
+        menu,
+        result,
+        multi_select=multi_select,
+    )
+    _show_selection_summary(
+        display_title,
+        selection,
+        show_title=show_title,
+        show_selection=show_selection,
+        selection_prefix=_render_styled_text(selection_prefix),
+        title_style=title_style,
+    )
+    return selection
+
+
 async def _show_terminal_menu_async(menu: Any) -> Any:
     loop = asyncio.get_running_loop()
     cancel_event = threading.Event()
@@ -762,10 +832,9 @@ def terminal_menu(
     if not options:
         return []
 
-    display_title = _render_styled_text(title)
-    menu = _build_menu(
+    menu, display_title = _prepare_terminal_menu(
         options,
-        display_title,
+        title,
         multi_select=multi_select,
         search=search,
         search_key=search_key,
@@ -781,21 +850,17 @@ def terminal_menu(
         accept_keys=accept_keys,
     )
     result = menu.show()
-    selection = _collect_selection(
+    return _finalize_terminal_menu(
         options,
         menu,
         result,
-        multi_select=multi_select,
-    )
-    _show_selection_summary(
         display_title,
-        selection,
+        multi_select=multi_select,
         show_title=show_title,
         show_selection=show_selection,
-        selection_prefix=_render_styled_text(selection_prefix),
+        selection_prefix=selection_prefix,
         title_style=title_style,
     )
-    return selection
 
 
 async def terminal_menu_async(
@@ -831,10 +896,9 @@ async def terminal_menu_async(
     if not options:
         return []
 
-    display_title = _render_styled_text(title)
-    menu = _build_menu(
+    menu, display_title = _prepare_terminal_menu(
         options,
-        display_title,
+        title,
         multi_select=multi_select,
         search=search,
         search_key=search_key,
@@ -850,18 +914,14 @@ async def terminal_menu_async(
         accept_keys=accept_keys,
     )
     result = await _show_terminal_menu_async(menu)
-    selection = _collect_selection(
+    return _finalize_terminal_menu(
         options,
         menu,
         result,
-        multi_select=multi_select,
-    )
-    _show_selection_summary(
         display_title,
-        selection,
+        multi_select=multi_select,
         show_title=show_title,
         show_selection=show_selection,
-        selection_prefix=_render_styled_text(selection_prefix),
+        selection_prefix=selection_prefix,
         title_style=title_style,
     )
-    return selection
