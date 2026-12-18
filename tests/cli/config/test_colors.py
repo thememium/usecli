@@ -36,6 +36,7 @@ from usecli.cli.config.colors import (
     _theme_context,
     _walk_for_filename,
     bold,
+    resolve_style,
     style,
 )
 
@@ -411,6 +412,32 @@ class TestStyle:
     def test_applies_bold(self):
         result = style("Hello", "#FF0000", bold=True)
         assert result == "[bold #FF0000]Hello[/bold #FF0000]"
+
+
+class TestResolveStyle:
+    def test_resolves_basic_color_word_through_theme(self):
+        assert resolve_style("green bold") == f"{COLOR.SUCCESS} bold"
+
+    def test_resolves_semantic_names_and_modifiers(self):
+        assert resolve_style("cyan bold dim") == f"{COLOR.INFO} bold dim"
+        assert (
+            resolve_style("foreground-muted italic")
+            == f"{COLOR.FOREGROUND_MUTED} italic"
+        )
+
+    def test_resolves_background_color_word(self):
+        assert resolve_style("bold on red") == f"bold on {COLOR.ERROR}"
+
+    def test_preserves_attributes_links_and_unknown_tokens(self):
+        assert (
+            resolve_style("not bold link https://example.com #ABCDEF")
+            == "not bold link https://example.com #ABCDEF"
+        )
+
+    def test_ignores_incomplete_on_and_not_or_link_sequences(self):
+        assert resolve_style("on") == "on"
+        assert resolve_style("not") == "not"
+        assert resolve_style("link") == "link"
 
 
 class TestLoadThemeFile:

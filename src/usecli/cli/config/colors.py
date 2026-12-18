@@ -933,6 +933,77 @@ class COLOR(metaclass=_ColorMeta):
         BLUE: Final[str] = _THEME_ANSI["blue"]
 
 
+_STYLE_COLOR_ALIASES: Final[dict[str, str]] = {
+    "primary": "PRIMARY",
+    "secondary": "SECONDARY",
+    "accent": "ACCENT",
+    "success": "SUCCESS",
+    "error": "ERROR",
+    "warning": "WARNING",
+    "info": "INFO",
+    "foreground": "FOREGROUND",
+    "foreground_muted": "FOREGROUND_MUTED",
+    "background": "BACKGROUND",
+    "border": "BORDER",
+    "border_focus": "BORDER_FOCUS",
+    "command": "COMMAND",
+    "option": "OPTION",
+    "prompt": "PROMPT",
+    "panel_primary": "PANEL_PRIMARY",
+    "panel_secondary": "PANEL_SECONDARY",
+    "panel_accent": "PANEL_ACCENT",
+    "red": "ERROR",
+    "green": "SUCCESS",
+    "yellow": "WARNING",
+    "blue": "PRIMARY",
+    "cyan": "INFO",
+    "magenta": "ACCENT",
+    "white": "FOREGROUND",
+    "black": "BACKGROUND",
+    "gray": "FOREGROUND_MUTED",
+    "grey": "FOREGROUND_MUTED",
+}
+
+
+def _resolve_style_color(word: str) -> str:
+    attr = _STYLE_COLOR_ALIASES.get(word.lower().replace("-", "_"))
+    if attr is None:
+        return word
+    return cast(str, getattr(COLOR, attr))
+
+
+def resolve_style(style: str) -> str:
+    """Resolve theme color words in a Rich style string.
+
+    Semantic names (``primary``, ``success``, ``foreground_muted``, ...) and
+    basic color words (``red``, ``green``, ``cyan``, ...) are mapped to the
+    active theme. Modifiers such as ``bold`` and ``on`` pass through unchanged,
+    and any token the theme does not define is left for Rich to parse.
+    """
+    words = style.split()
+    resolved: list[str] = []
+    index = 0
+    while index < len(words):
+        word = words[index]
+        lowered = word.lower()
+        if lowered == "on":
+            resolved.append(word)
+            index += 1
+            if index < len(words):
+                resolved.append(_resolve_style_color(words[index]))
+                index += 1
+        elif lowered in ("not", "link"):
+            resolved.append(word)
+            index += 1
+            if index < len(words):
+                resolved.append(words[index])
+                index += 1
+        else:
+            resolved.append(_resolve_style_color(word))
+            index += 1
+    return " ".join(resolved)
+
+
 def bold(color: str) -> str:
     """Wrap color in bold tag for Rich.
 

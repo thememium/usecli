@@ -24,7 +24,7 @@ from rich.progress import (
 )
 from rich.style import StyleType
 
-from usecli.cli.config.colors import COLOR
+from usecli.cli.config.colors import COLOR, resolve_style
 from usecli.cli.core.runtime import is_json_mode, is_quiet
 
 SpinnerName = Literal[
@@ -161,10 +161,13 @@ class Spinner:
         self._task_id: TaskID | None = None
 
     def __enter__(self) -> Self:
+        spinner_style = (
+            resolve_style(self.style) if isinstance(self.style, str) else self.style
+        )
         progress = Progress(
             SpinnerColumn(
                 spinner_name=self.spinner,
-                style=self.style,
+                style=spinner_style,
             ),
             TextColumn(
                 "{task.description}",

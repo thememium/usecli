@@ -289,7 +289,7 @@ In async commands use `async with Spinner(...)` or `async with ProgressBar(...)`
 message and renders a blank spinner. For iterating with a progress bar over
 sync or async iterables, use `async for item in track_async(items): ...`.
 
-Progress always renders to stderr, uses the active usecli theme, and is suppressed automatically in JSON mode, with `quiet=True`, or when stderr is not attached to a terminal. Calling commands do not need to detect these conditions.
+Progress always renders to stderr, uses the active usecli theme, and is suppressed automatically in JSON mode, with `quiet=True`, or when stderr is not attached to a terminal. Calling commands do not need to detect these conditions. `Spinner(style=...)` also resolves theme words such as `success`, `foreground_muted`, and basic color aliases like `green` or `cyan` through the active theme, while keeping Rich modifiers and style syntax.
 
 ### Available Commands
 
