@@ -110,6 +110,57 @@ def _ask_inline(
     return _prompt_session().prompt(ANSI(rendered), **_prompt_kwargs())
 
 
+async def _ask_inline_async(
+    console: Any,
+    prompt: Any,
+    *,
+    markup: bool,
+    emoji: bool,
+) -> str:
+    from prompt_toolkit.formatted_text import ANSI
+
+    rendered = _render_prompt(console, prompt, markup=markup, emoji=emoji)
+    return await _prompt_session().prompt_async(ANSI(rendered))
+
+
+async def prompt_input_async(
+    console: Any,
+    prompt: Any = "",
+    *,
+    markup: bool = True,
+    emoji: bool = True,
+    password: bool = False,
+    stream: TextIO | None = None,
+) -> str:
+    """Async counterpart of the patched :meth:`rich.console.Console.input`.
+
+    Uses prompt_toolkit's native coroutine on the running loop so the caller
+    never starts a nested event loop. Contexts that the inline editor does
+    not own (passwords, explicit streams, non-terminals) still go through
+    Rich's own input in a worker thread.
+    """
+    if password or stream is not None or not _can_prompt_inline(console):
+        return await asyncio.to_thread(
+            console.input,
+            prompt,
+            markup=markup,
+            emoji=emoji,
+            password=password,
+            stream=stream,
+        )
+    try:
+        return await _ask_inline_async(console, prompt, markup=markup, emoji=emoji)
+    except ImportError:  # pragma: no cover - prompt_toolkit always installed
+        return await asyncio.to_thread(
+            console.input,
+            prompt,
+            markup=markup,
+            emoji=emoji,
+            password=password,
+            stream=stream,
+        )
+
+
 def edit_line(default: str = "") -> str:
     """Read an editable line pre-filled with ``default``.
 
@@ -168,4 +219,4 @@ def install_prompt_input() -> None:
     setattr(Console, "input", prompt_input)  # noqa: B010
 
 
-__all__ = ["edit_line", "install_prompt_input"]
+__all__ = ["edit_line", "install_prompt_input", "prompt_input_async"]
