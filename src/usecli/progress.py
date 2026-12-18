@@ -8,7 +8,7 @@ package root (``from usecli import ProgressBar, Spinner``).
 from __future__ import annotations
 
 from types import TracebackType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
     from typing import Self
@@ -22,9 +22,86 @@ from rich.progress import (
     TaskProgressColumn,
     TextColumn,
 )
+from rich.style import StyleType
 
 from usecli.cli.config.colors import COLOR
 from usecli.cli.core.runtime import is_json_mode, is_quiet
+
+SpinnerName = Literal[
+    "aesthetic",
+    "arc",
+    "arrow",
+    "arrow2",
+    "arrow3",
+    "balloon",
+    "balloon2",
+    "betaWave",
+    "bounce",
+    "bouncingBall",
+    "bouncingBar",
+    "boxBounce",
+    "boxBounce2",
+    "christmas",
+    "circle",
+    "circleHalves",
+    "circleQuarters",
+    "clock",
+    "dots",
+    "dots2",
+    "dots3",
+    "dots4",
+    "dots5",
+    "dots6",
+    "dots7",
+    "dots8",
+    "dots8Bit",
+    "dots9",
+    "dots10",
+    "dots11",
+    "dots12",
+    "dqpb",
+    "earth",
+    "flip",
+    "grenade",
+    "growHorizontal",
+    "growVertical",
+    "hamburger",
+    "hearts",
+    "layer",
+    "line",
+    "line2",
+    "material",
+    "monkey",
+    "moon",
+    "noise",
+    "pipe",
+    "point",
+    "pong",
+    "runner",
+    "shark",
+    "simpleDots",
+    "simpleDotsScrolling",
+    "smiley",
+    "squareCorners",
+    "squish",
+    "star",
+    "star2",
+    "toggle",
+    "toggle2",
+    "toggle3",
+    "toggle4",
+    "toggle5",
+    "toggle6",
+    "toggle7",
+    "toggle8",
+    "toggle9",
+    "toggle10",
+    "toggle11",
+    "toggle12",
+    "toggle13",
+    "triangle",
+    "weather",
+]
 
 
 def _is_disabled(console: Console, *, quiet: bool) -> bool:
@@ -47,15 +124,19 @@ class Spinner:
     Args:
         message: Initial status message. Defaults to an empty string.
         quiet: Suppress rendering regardless of the terminal.
-        spinner: Rich spinner style name, for example ``"dots"`` or ``"line"``.
+        spinner: Rich spinner animation name, for example ``"dots"`` or
+            ``"line"``.
+        style: Rich style for the spinner animation, for example
+            ``"green bold"``. Defaults to the theme primary color.
 
     Attributes:
         message: Current status message.
         quiet: Whether rendering was explicitly suppressed.
-        spinner: Rich spinner style name.
+        spinner: Rich spinner animation name.
+        style: Rich style for the spinner animation.
 
     Example:
-        >>> with Spinner("Loading records") as spinner:
+        >>> with Spinner("Loading records", spinner="line", style="green bold") as spinner:
         ...     load_records()
         ...     spinner.update("Indexing records")
 
@@ -68,11 +149,13 @@ class Spinner:
         message: str = "",
         *,
         quiet: bool = False,
-        spinner: str = "dots",
+        spinner: SpinnerName = "dots",
+        style: StyleType = COLOR.PRIMARY,
     ) -> None:
         self.message = message
         self.quiet = quiet
         self.spinner = spinner
+        self.style = style
         self.console = Console(stderr=True)
         self._progress: Progress | None = None
         self._task_id: TaskID | None = None
@@ -81,7 +164,7 @@ class Spinner:
         progress = Progress(
             SpinnerColumn(
                 spinner_name=self.spinner,
-                style=COLOR.PRIMARY,
+                style=self.style,
             ),
             TextColumn(
                 "{task.description}",

@@ -275,6 +275,9 @@ with Spinner("Loading records") as spinner:
     load_records()
     spinner.update("Indexing records")
 
+with Spinner("Loading", spinner="line", style="green bold") as spinner:
+    load_records()
+
 with ProgressBar(total=len(items), description="Processing") as progress:
     for item in items:
         process(item)

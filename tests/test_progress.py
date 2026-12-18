@@ -250,6 +250,26 @@ def test_progress_bar_columns_use_active_theme_styles() -> None:
     assert COLOR.FOREGROUND_MUTED in column_configuration
 
 
+def test_spinner_accepts_custom_style_and_name() -> None:
+    progress_module = _progress_module()
+    console = _mock_console(interactive=True)
+    rich_progress = MagicMock()
+    rich_progress.add_task.return_value = 42
+    spinner_column = MagicMock()
+
+    with (
+        patch.object(progress_module, "Console", return_value=console),
+        patch.object(progress_module, "Progress", return_value=rich_progress),
+        patch.object(
+            progress_module, "SpinnerColumn", return_value=spinner_column
+        ) as column_type,
+        progress_module.Spinner("Loading", spinner="line", style="green bold"),
+    ):
+        pass
+
+    column_type.assert_called_once_with(spinner_name="line", style="green bold")
+
+
 def test_spinner_message_defaults_to_empty_string() -> None:
     progress_module = _progress_module()
     console = _mock_console(interactive=True)
