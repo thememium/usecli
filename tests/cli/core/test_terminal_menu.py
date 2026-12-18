@@ -2,11 +2,14 @@
 
 import asyncio
 import importlib
+import inspect
 import os
 import threading
+from typing import Any, cast
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
+from rich.text import Text
 
 # Import the function to test
 from usecli.cli.utils.interactive.terminal_menu import terminal_menu
@@ -42,6 +45,16 @@ class TestTerminalMenuEmptyOptions:
         """Test that empty options list returns empty list in multi_select mode."""
         result = terminal_menu([], multi_select=True)
         assert result == []
+
+    def test_json_mode_raises(self):
+        with (
+            patch(
+                "usecli.cli.utils.interactive.terminal_menu.is_json_mode",
+                return_value=True,
+            ),
+            pytest.raises(tm.NonInteractiveError, match="menu"),
+        ):
+            terminal_menu(["A"])
 
 
 class TestTerminalMenuSingleSelectMode:
@@ -251,6 +264,7 @@ class TestTerminalMenuMenuConfiguration:
         terminal_menu(["A", "B"])
         call_kwargs = mock_menu_class.call_args.kwargs
 
+        assert call_kwargs["menu_cursor"] == "> "
         assert call_kwargs["menu_cursor_style"] == ("usecli_primary", "bold")
         assert call_kwargs["menu_highlight_style"] == (
             "usecli_bg_primary",
@@ -271,6 +285,49 @@ class TestTerminalMenuMenuConfiguration:
             "bold",
         )
         assert call_kwargs["multi_select_cursor_brackets_style"] == ("usecli_muted",)
+
+    @patch("usecli.cli.utils.interactive.terminal_menu.TerminalMenu")
+    def test_custom_highlight_style_and_selector(self, mock_menu_class):
+        mock_menu_instance = Mock()
+        mock_menu_instance.show.return_value = 0
+        mock_menu_class.return_value = mock_menu_instance
+
+        terminal_menu(
+            ["A", "B"],
+            multi_select=True,
+            highlight_style="bold #112233 on #445566",
+            selector_style="#aabbcc",
+            selector="→ ",
+        )
+        call_kwargs = mock_menu_class.call_args.kwargs
+        assert call_kwargs["menu_cursor"] == "→ "
+        assert (
+            call_kwargs["multi_select_cursor_style"] == call_kwargs["menu_cursor_style"]
+        )
+        selector_name = call_kwargs["menu_cursor_style"][0]
+        highlight_name = call_kwargs["menu_highlight_style"][0]
+        codes = tm._theme_style_codes()
+        assert codes[selector_name] == "\x1b[38;2;170;187;204m"
+        assert codes[highlight_name] == "\x1b[1;38;2;17;34;51;48;2;68;85;102m"
+
+    @patch("usecli.cli.utils.interactive.terminal_menu.TerminalMenu")
+    def test_empty_selector_hides_icon(self, mock_menu_class):
+        mock_menu_instance = Mock()
+        mock_menu_instance.show.return_value = 0
+        mock_menu_class.return_value = mock_menu_instance
+
+        terminal_menu(["A", "B"], selector="")
+        assert mock_menu_class.call_args.kwargs["menu_cursor"] == ""
+
+    def test_style_to_ansi_and_reuse(self):
+        assert tm._style_to_ansi("#112233") == "\x1b[38;2;17;34;51m"
+        assert (
+            tm._style_to_ansi("bold #112233 on #445566")
+            == "\x1b[1;38;2;17;34;51;48;2;68;85;102m"
+        )
+        assert tm._style_to_ansi("accent").startswith("\x1b[")
+        first = tm._custom_style_name("#112233")
+        assert tm._custom_style_name("#112233") == first
 
     @patch("usecli.cli.utils.interactive.terminal_menu.TerminalMenu")
     def test_multi_select_options_configuration(self, mock_menu_class):
@@ -1397,3 +1454,303 @@ class TestAsyncMenuPatches:
             patch.object(tm.os, "read", return_value=b"Q"),
         ):
             assert tm.TerminalMenu._read_next_key(menu, ignore_case=True) == "q"
+
+
+class TestSelectionSummary:
+    @staticmethod
+    def _menu(monkeypatch, result):
+        menu = Mock()
+        menu.show.return_value = result
+        menu.chosen_accept_key = None
+        monkeypatch.setattr(tm, "TerminalMenu", Mock(return_value=menu))
+        return menu
+
+    def test_default_prints_title_then_selected_item(self, capsys, monkeypatch):
+        self._menu(monkeypatch, 1)
+        result = terminal_menu(["one", "two", "three"], title="Hello World")
+        assert result == ["two"]
+        assert capsys.readouterr().out == "Hello World\ntwo\n"
+
+    def test_multi_select_prints_each_selected_item(self, capsys, monkeypatch):
+        self._menu(monkeypatch, (0, 2))
+        terminal_menu(["one", "two", "three"], title="Pick many", multi_select=True)
+        assert capsys.readouterr().out == "Pick many\none\nthree\n"
+
+    def test_selection_prefix_on_single_selection(self, capsys, monkeypatch):
+        self._menu(monkeypatch, 1)
+        terminal_menu(
+            ["one", "two"],
+            title="Hello World",
+            selection_prefix="Selected item: ",
+        )
+        assert capsys.readouterr().out == "Hello World\nSelected item: two\n"
+
+    def test_selection_prefix_applies_to_each_multi_selection_line(
+        self, capsys, monkeypatch
+    ):
+        self._menu(monkeypatch, (0, 2))
+        terminal_menu(
+            ["one", "two", "three"],
+            multi_select=True,
+            selection_prefix="Selected item: ",
+        )
+        assert capsys.readouterr().out == "Selected item: one\nSelected item: three\n"
+
+    def test_markup_renders_title_and_prefix_to_ansi(self, capsys, monkeypatch):
+        self._menu(monkeypatch, 1)
+        terminal_menu(
+            ["one", "two"],
+            title="[bold]Hello World[/]",
+            selection_prefix="[bold]Selected:[/] ",
+        )
+        assert (
+            cast(Any, tm.TerminalMenu).call_args.kwargs["title"]
+            == "\x1b[1mHello World\x1b[0m"
+        )
+        assert (
+            capsys.readouterr().out
+            == "\x1b[1mHello World\x1b[0m\n\x1b[1mSelected:\x1b[0m two\n"
+        )
+
+    def test_rich_text_renderables_for_title_and_prefix(self, capsys, monkeypatch):
+        self._menu(monkeypatch, 0)
+        terminal_menu(
+            ["one"],
+            title=Text.from_markup("[bold]Hello World[/]"),
+            selection_prefix=Text.from_markup("[bold]Selected:[/] "),
+        )
+        assert (
+            cast(Any, tm.TerminalMenu).call_args.kwargs["title"]
+            == "\x1b[1mHello World\x1b[0m"
+        )
+        assert (
+            capsys.readouterr().out
+            == "\x1b[1mHello World\x1b[0m\n\x1b[1mSelected:\x1b[0m one\n"
+        )
+
+    def test_inline_ansi_passthrough(self, capsys, monkeypatch):
+        self._menu(monkeypatch, 0)
+        terminal_menu(
+            ["one"],
+            title="\x1b[36mHello\x1b[0m",
+            selection_prefix="\x1b[33mSelected: \x1b[0m",
+        )
+        assert (
+            cast(Any, tm.TerminalMenu).call_args.kwargs["title"]
+            == "\x1b[36mHello\x1b[0m"
+        )
+        assert (
+            capsys.readouterr().out
+            == "\x1b[36mHello\x1b[0m\n\x1b[33mSelected: \x1b[0mone\n"
+        )
+
+    def test_multi_select_styled_title_and_prefix(self, capsys, monkeypatch):
+        self._menu(monkeypatch, (0, 2))
+        terminal_menu(
+            ["one", "two", "three"],
+            multi_select=True,
+            title=Text.from_markup("[bold]Pick many[/]"),
+            selection_prefix=Text.from_markup("[bold]Selected:[/] "),
+            show_title=False,
+            show_selection=True,
+        )
+        assert (
+            capsys.readouterr().out
+            == "\x1b[1mSelected:\x1b[0m one\n\x1b[1mSelected:\x1b[0m three\n"
+        )
+
+    def test_multi_select_can_hide_selection(self, capsys, monkeypatch):
+        self._menu(monkeypatch, (0, 2))
+        terminal_menu(
+            ["one", "two", "three"],
+            multi_select=True,
+            title="Pick many",
+            show_selection=False,
+        )
+        assert capsys.readouterr().out == "Pick many\n"
+
+    def test_hide_title(self, capsys, monkeypatch):
+        self._menu(monkeypatch, 0)
+        terminal_menu(["one", "two"], title="Hello World", show_title=False)
+        assert capsys.readouterr().out == "one\n"
+
+    def test_hide_selection(self, capsys, monkeypatch):
+        self._menu(monkeypatch, 0)
+        terminal_menu(["one", "two"], title="Hello World", show_selection=False)
+        assert capsys.readouterr().out == "Hello World\n"
+
+    def test_hide_both_prints_nothing(self, capsys, monkeypatch):
+        self._menu(monkeypatch, 0)
+        terminal_menu(
+            ["one", "two"],
+            title="Hello World",
+            show_title=False,
+            show_selection=False,
+        )
+        assert capsys.readouterr().out == ""
+
+    def test_cancelled_menu_prints_nothing(self, capsys, monkeypatch):
+        self._menu(monkeypatch, None)
+        terminal_menu(["one", "two"], title="Hello World")
+        assert capsys.readouterr().out == ""
+
+    def test_title_without_title_prints_selection_only(self, capsys, monkeypatch):
+        self._menu(monkeypatch, 0)
+        terminal_menu(["one", "two"])
+        assert capsys.readouterr().out == "one\n"
+
+    def test_title_style_applies_to_each_title_line(self, capsys, monkeypatch):
+        self._menu(monkeypatch, 0)
+        terminal_menu(
+            ["one"],
+            title="Line 1\nLine 2",
+            title_style="\033[36m",
+            show_selection=False,
+        )
+        assert (
+            capsys.readouterr().out == "\033[36mLine 1\033[0m\n\033[36mLine 2\033[0m\n"
+        )
+
+    def test_async_menu_prints_title_and_selection(self, capsys, monkeypatch):
+        menu = Mock()
+        menu.show.return_value = 1
+        menu.chosen_accept_key = None
+        monkeypatch.setattr(tm, "TerminalMenu", Mock(return_value=menu))
+
+        result = asyncio.run(
+            tm.terminal_menu_async(["one", "two"], title="Hello World")
+        )
+
+        assert result == ["two"]
+        assert capsys.readouterr().out == "Hello World\ntwo\n"
+
+
+class TestSyncAsyncParity:
+    def test_signatures_match(self):
+        assert inspect.signature(tm.terminal_menu) == inspect.signature(
+            tm.terminal_menu_async
+        )
+
+    @staticmethod
+    def _run(monkeypatch, capsys, *, use_async, result, options, kwargs):
+        menu = Mock()
+        menu.show.return_value = result
+        menu.chosen_accept_key = None
+        monkeypatch.setattr(tm, "TerminalMenu", Mock(return_value=menu))
+        if use_async:
+            selection = asyncio.run(tm.terminal_menu_async(options, **kwargs))
+        else:
+            selection = tm.terminal_menu(options, **kwargs)
+        return (
+            list(selection),
+            capsys.readouterr().out,
+            cast(Any, tm.TerminalMenu).call_args.kwargs,
+        )
+
+    @pytest.mark.parametrize(
+        ("result", "options", "kwargs"),
+        [
+            (1, ["one", "two"], {"title": "Hello World"}),
+            (
+                (0, 2),
+                ["one", "two", "three"],
+                {
+                    "multi_select": True,
+                    "title": "Pick",
+                    "selection_prefix": "Selected: ",
+                },
+            ),
+            (
+                0,
+                ["one"],
+                {
+                    "title": "[bold]Hello[/]",
+                    "selection_prefix": "[bold]Selected:[/] ",
+                },
+            ),
+            (
+                0,
+                ["one"],
+                {
+                    "title": Text.from_markup("[bold]Hello[/]"),
+                    "selection_prefix": Text.from_markup("[bold]Selected:[/] "),
+                },
+            ),
+            (
+                0,
+                ["one"],
+                {
+                    "title": "\x1b[36mHello\x1b[0m",
+                    "selection_prefix": "\x1b[33mSelected: \x1b[0m",
+                },
+            ),
+            (
+                0,
+                ["one", "two"],
+                {"title": "Hello", "show_title": False},
+            ),
+            (
+                0,
+                ["one", "two"],
+                {"title": "Hello", "show_selection": False},
+            ),
+            (
+                0,
+                ["one", "two"],
+                {"title": "Hello", "show_title": False, "show_selection": False},
+            ),
+            (
+                None,
+                ["one", "two"],
+                {"title": "Hello World"},
+            ),
+            (
+                0,
+                ["one"],
+                {
+                    "title": "Line 1\nLine 2",
+                    "title_style": "\033[36m",
+                    "show_selection": False,
+                },
+            ),
+            (
+                1,
+                ["one", "two"],
+                {
+                    "search": True,
+                    "status_bar": "Enter = select",
+                    "clear_menu_on_exit": False,
+                    "accept_keys": ("enter", "tab"),
+                },
+            ),
+            (
+                1,
+                ["one", "two"],
+                {
+                    "highlight_style": "bold #112233 on #445566",
+                    "selector_style": "#aabbcc",
+                    "selector": "→ ",
+                },
+            ),
+        ],
+    )
+    def test_sync_and_async_render_identically(
+        self, capsys, monkeypatch, result, options, kwargs
+    ):
+        sync = self._run(
+            monkeypatch,
+            capsys,
+            use_async=False,
+            result=result,
+            options=options,
+            kwargs=kwargs,
+        )
+        async_ = self._run(
+            monkeypatch,
+            capsys,
+            use_async=True,
+            result=result,
+            options=options,
+            kwargs=kwargs,
+        )
+        assert sync == async_

@@ -12,12 +12,15 @@ import signal as _signal
 import sys
 import threading
 from collections.abc import Callable
-from typing import Any, TypeVar, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 import simple_term_menu
 from simple_term_menu import TerminalMenu
 
 from usecli.cli.core.runtime import NonInteractiveError, is_json_mode
+
+if TYPE_CHECKING:
+    from rich.console import RenderableType
 
 T = TypeVar("T")
 
@@ -308,11 +311,51 @@ def _apply_vim_search_patch() -> None:
     _PATCHED_VIM_SEARCH = True
 
 
+_CUSTOM_STYLE_CODES: dict[str, str] = {}
+_CUSTOM_STYLE_NAMES: dict[str, str] = {}
+
+
+def _style_to_ansi(style: str) -> str:
+    """Convert a Rich/theme style string to an ANSI SGR sequence."""
+    from io import StringIO
+
+    from rich.console import Console
+    from rich.text import Text
+
+    from usecli.cli.config.colors import resolve_style
+
+    buffer = StringIO()
+    Console(
+        file=buffer,
+        force_terminal=True,
+        color_system="truecolor",
+        highlight=False,
+        no_color=False,
+    ).print(Text("X", style=resolve_style(style)), end="")
+    return buffer.getvalue().rsplit("X", 1)[0]
+
+
+def _custom_style_name(style: str) -> str:
+    """Register a custom style string for simple-term-menu and return its name."""
+    existing = _CUSTOM_STYLE_NAMES.get(style)
+    if existing is not None:
+        return existing
+
+    name = f"usecli_custom_{len(_CUSTOM_STYLE_NAMES)}"
+    ansi = _style_to_ansi(style)
+    _CUSTOM_STYLE_NAMES[style] = name
+    _CUSTOM_STYLE_CODES[name] = ansi
+    TerminalMenu._codename_to_capname.setdefault(name, "")
+    if TerminalMenu._codename_to_terminal_code is not None:
+        TerminalMenu._codename_to_terminal_code[name] = ansi
+    return name
+
+
 def _theme_style_codes() -> dict[str, str]:
     """Map custom style names to the active theme's ANSI sequences."""
     from usecli.cli.config.colors import COLOR
 
-    return {
+    codes = {
         "usecli_primary": COLOR.ANSI.PRIMARY,
         "usecli_secondary": COLOR.ANSI.SECONDARY,
         "usecli_accent": COLOR.ANSI.ACCENT,
@@ -324,6 +367,8 @@ def _theme_style_codes() -> dict[str, str]:
         "usecli_bg_secondary": COLOR.ANSI.BG_SECONDARY,
         "usecli_bg_accent": COLOR.ANSI.BG_ACCENT,
     }
+    codes.update(_CUSTOM_STYLE_CODES)
+    return codes
 
 
 def _apply_theme_style_patch() -> None:
@@ -455,6 +500,9 @@ def _build_menu(
     preview_command: Callable[[str], str] | str | None = None,
     preview_size: float | None = 0.70,
     title_style: str | None = None,
+    highlight_style: str | None = None,
+    selector_style: str | None = None,
+    selector: str = "> ",
     entry_renderer: Callable[[str], str] | None = None,
     clear_screen: bool | None = None,
     clear_menu_on_exit: bool | None = None,
@@ -508,6 +556,16 @@ def _build_menu(
     clear_menu_on_exit_value = (
         clear_menu_on_exit if clear_menu_on_exit is not None else True
     )
+    menu_highlight_style = (
+        (_custom_style_name(highlight_style),)
+        if highlight_style is not None
+        else ("usecli_bg_primary", "usecli_background", "bold")
+    )
+    cursor_style = (
+        (_custom_style_name(selector_style),)
+        if selector_style is not None
+        else ("usecli_primary", "bold")
+    )
 
     terminal_menu_class = cast(Any, TerminalMenu)
     menu = terminal_menu_class(
@@ -515,11 +573,12 @@ def _build_menu(
         title=title,
         multi_select=multi_select,
         show_multi_select_hint=multi_select,
-        menu_cursor_style=("usecli_primary", "bold"),
-        menu_highlight_style=("usecli_bg_primary", "usecli_background", "bold"),
+        menu_cursor=selector,
+        menu_cursor_style=cursor_style,
+        menu_highlight_style=menu_highlight_style,
         search_highlight_style=("usecli_bg_accent", "usecli_background", "bold"),
         status_bar_style=("usecli_dim", "usecli_foreground"),
-        multi_select_cursor_style=("usecli_primary", "bold"),
+        multi_select_cursor_style=cursor_style,
         multi_select_cursor_brackets_style=("usecli_muted",),
         multi_select_select_on_accept=False,
         multi_select_empty_ok=True,
@@ -582,6 +641,131 @@ def _collect_selection(
     return selection
 
 
+def _render_styled_text(text: Any) -> Any:
+    """Render Rich markup, Text, or renderables to ANSI."""
+    if (
+        text is None
+        or (isinstance(text, str) and not text)
+        or isinstance(text, (list, tuple))
+    ):
+        return text
+    from io import StringIO
+
+    from rich.console import Console
+
+    buffer = StringIO()
+    Console(
+        file=buffer,
+        force_terminal=True,
+        color_system="truecolor",
+        highlight=False,
+        markup=True,
+    ).print(text, end="", soft_wrap=True)
+    return buffer.getvalue()
+
+
+def _show_selection_summary(
+    title: str | None,
+    selection: list[T],
+    *,
+    show_title: bool,
+    show_selection: bool,
+    selection_prefix: str = "",
+    title_style: str | None = None,
+) -> None:
+    """Print the retained title and selected items after the menu closes."""
+    if not selection:
+        return
+    lines: list[str] = []
+    if show_title and isinstance(title, str) and title:
+        if title_style:
+            lines.extend(f"{title_style}{line}\033[0m" for line in title.split("\n"))
+        else:
+            lines.append(title)
+    if show_selection:
+        lines.extend(f"{selection_prefix}{item}" for item in selection)
+    if not lines:
+        return
+    sys.stdout.write("\n".join(lines) + "\n")
+    sys.stdout.flush()
+
+
+def _prepare_terminal_menu(
+    options: list[T],
+    title: RenderableType | None,
+    *,
+    multi_select: bool,
+    search: bool,
+    search_key: str | None,
+    vim_search: bool,
+    show_search_hint: bool,
+    status_bar: str | None,
+    preview_command: Callable[[str], str] | str | None,
+    preview_size: float | None,
+    title_style: str | None,
+    highlight_style: str | None,
+    selector_style: str | None,
+    selector: str,
+    entry_renderer: Callable[[str], str] | None,
+    clear_screen: bool | None,
+    clear_menu_on_exit: bool | None,
+    accept_keys: tuple[str, ...],
+) -> tuple[Any, Any]:
+    """Build the terminal menu and render its display title."""
+    display_title = _render_styled_text(title)
+    menu = _build_menu(
+        options,
+        display_title,
+        multi_select=multi_select,
+        search=search,
+        search_key=search_key,
+        vim_search=vim_search,
+        show_search_hint=show_search_hint,
+        status_bar=status_bar,
+        preview_command=preview_command,
+        preview_size=preview_size,
+        title_style=title_style,
+        highlight_style=highlight_style,
+        selector_style=selector_style,
+        selector=selector,
+        entry_renderer=entry_renderer,
+        clear_screen=clear_screen,
+        clear_menu_on_exit=clear_menu_on_exit,
+        accept_keys=accept_keys,
+    )
+    return menu, display_title
+
+
+def _finalize_terminal_menu(
+    options: list[T],
+    menu: Any,
+    result: Any,
+    display_title: Any,
+    *,
+    multi_select: bool,
+    show_title: bool,
+    show_selection: bool,
+    selection_prefix: RenderableType,
+    title_style: str | None,
+) -> MenuSelection[T]:
+    """Collect the selection and print any requested summary lines."""
+    selection = _collect_selection(
+        options,
+        menu,
+        result,
+        multi_select=multi_select,
+    )
+    _show_selection_summary(
+        display_title,
+        selection,
+        show_title=show_title,
+        show_selection=show_selection,
+        selection_prefix=_render_styled_text(selection_prefix),
+        title_style=title_style,
+    )
+    return selection
+
+
 async def _show_terminal_menu_async(menu: Any) -> Any:
     loop = asyncio.get_running_loop()
     cancel_event = threading.Event()
@@ -639,7 +823,7 @@ async def _show_terminal_menu_async(menu: Any) -> Any:
 
 def terminal_menu(
     options: list[T],
-    title: str | None = None,
+    title: RenderableType | None = None,
     *,
     multi_select: bool = False,
     search: bool = False,
@@ -650,16 +834,23 @@ def terminal_menu(
     preview_command: Callable[[str], str] | str | None = None,
     preview_size: float | None = 0.70,
     title_style: str | None = None,
+    highlight_style: str | None = None,
+    selector_style: str | None = None,
+    selector: str = "> ",
     entry_renderer: Callable[[str], str] | None = None,
     clear_screen: bool | None = None,
     clear_menu_on_exit: bool | None = None,
     accept_keys: tuple[str, ...] = ("enter",),
+    show_title: bool = True,
+    show_selection: bool = True,
+    selection_prefix: RenderableType = "",
 ) -> list[T]:
     """Display an interactive terminal menu.
 
     Args:
         options: List of items to display in the menu.
-        title: Optional title displayed above the menu.
+        title: Optional title displayed above the menu. Accepts Rich markup,
+            Rich ``Text``/renderables, or inline ANSI.
         multi_select: If True, allow selecting multiple items with spacebar.
                      If False, only single selection allowed.
         search: If True, enable interactive search.
@@ -673,11 +864,26 @@ def terminal_menu(
         preview_command: Optional preview command or callable to render a preview.
         preview_size: Optional preview size as a fraction of terminal height.
         title_style: Optional ANSI sequence used to color the title.
+        highlight_style: Optional style for the highlighted row. Accepts Rich
+            style syntax with theme color words or hex colors, for example
+            ``"bold black on accent"``. Defaults to the theme highlight.
+        selector_style: Optional style for the selector icon. Accepts Rich
+            style syntax with theme color words or hex colors. Defaults to the
+            theme primary color.
+        selector: String shown as the active-row selector icon. Defaults to
+            ``"> "``; pass ``""`` to hide it.
         entry_renderer: Optional callable that styles a menu entry for display.
             It is skipped for the active row and while a search is active.
         accept_keys: Keys that accept the menu. Defaults to ``("enter",)``;
             add ``"tab"`` to let callers tell Tab from Enter via the returned
             selection's ``accept_key`` attribute.
+        show_title: If True, print the title after the menu closes. Defaults
+            to True.
+        show_selection: If True, print the selected item or items after the
+            menu closes. Defaults to True.
+        selection_prefix: Prefix printed before each selected item line.
+            Accepts Rich markup, Rich ``Text``/renderables, or inline ANSI.
+            Defaults to ``""``.
 
     Returns:
         List of selected items (empty if cancelled or nothing selected).
@@ -699,7 +905,7 @@ def terminal_menu(
     if not options:
         return []
 
-    menu = _build_menu(
+    menu, display_title = _prepare_terminal_menu(
         options,
         title,
         multi_select=multi_select,
@@ -711,23 +917,31 @@ def terminal_menu(
         preview_command=preview_command,
         preview_size=preview_size,
         title_style=title_style,
+        highlight_style=highlight_style,
+        selector_style=selector_style,
+        selector=selector,
         entry_renderer=entry_renderer,
         clear_screen=clear_screen,
         clear_menu_on_exit=clear_menu_on_exit,
         accept_keys=accept_keys,
     )
     result = menu.show()
-    return _collect_selection(
+    return _finalize_terminal_menu(
         options,
         menu,
         result,
+        display_title,
         multi_select=multi_select,
+        show_title=show_title,
+        show_selection=show_selection,
+        selection_prefix=selection_prefix,
+        title_style=title_style,
     )
 
 
 async def terminal_menu_async(
     options: list[T],
-    title: str | None = None,
+    title: RenderableType | None = None,
     *,
     multi_select: bool = False,
     search: bool = False,
@@ -738,10 +952,16 @@ async def terminal_menu_async(
     preview_command: Callable[[str], str] | str | None = None,
     preview_size: float | None = 0.70,
     title_style: str | None = None,
+    highlight_style: str | None = None,
+    selector_style: str | None = None,
+    selector: str = "> ",
     entry_renderer: Callable[[str], str] | None = None,
     clear_screen: bool | None = None,
     clear_menu_on_exit: bool | None = None,
     accept_keys: tuple[str, ...] = ("enter",),
+    show_title: bool = True,
+    show_selection: bool = True,
+    selection_prefix: RenderableType = "",
 ) -> list[T]:
     """Display an interactive terminal menu without blocking the event loop.
 
@@ -755,7 +975,7 @@ async def terminal_menu_async(
     if not options:
         return []
 
-    menu = _build_menu(
+    menu, display_title = _prepare_terminal_menu(
         options,
         title,
         multi_select=multi_select,
@@ -767,15 +987,23 @@ async def terminal_menu_async(
         preview_command=preview_command,
         preview_size=preview_size,
         title_style=title_style,
+        highlight_style=highlight_style,
+        selector_style=selector_style,
+        selector=selector,
         entry_renderer=entry_renderer,
         clear_screen=clear_screen,
         clear_menu_on_exit=clear_menu_on_exit,
         accept_keys=accept_keys,
     )
     result = await _show_terminal_menu_async(menu)
-    return _collect_selection(
+    return _finalize_terminal_menu(
         options,
         menu,
         result,
+        display_title,
         multi_select=multi_select,
+        show_title=show_title,
+        show_selection=show_selection,
+        selection_prefix=selection_prefix,
+        title_style=title_style,
     )

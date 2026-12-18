@@ -584,6 +584,8 @@ class InitCommand(BaseCommand):
                 theme_map.get(value)
             ),
             preview_size=0.70,
+            show_title=False,
+            show_selection=False,
         )
         selected_theme = selection[0] if selection else default_theme
         console.print()
@@ -608,6 +610,8 @@ class InitCommand(BaseCommand):
             status_bar="Enter = select | / = search | J/K = move | D/U = page | Esc = quit",
             preview_command=lambda value: render_figlet_title(figlet, title, value),
             preview_size=0.70,
+            show_title=False,
+            show_selection=False,
         )
         selected_font = selection[0] if selection else default_font
         console.print()

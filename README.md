@@ -242,6 +242,36 @@ choices = await Menu.multi_select_async(["one", "two", "three"])
 (types, choices, password, mask, single-key). The raw Rich prompt classes in
 `usecli.rich` also expose `ask_async`.
 
+All four menu methods (`Menu.select`, `Menu.select_async`, `Menu.multi_select`,
+`Menu.multi_select_async`) accept the same options. Menus keep the title and
+selected item(s) printed after they close; pass `show_title=False` and/or
+`show_selection=False` to hide either, and `selection_prefix` to label each
+selected line. `title` and `selection_prefix` accept Rich markup (including
+theme colors), Rich `Text`/renderables, or inline ANSI. Customize menu styling
+with `highlight_style` and `selector_style` (theme color words or Rich style
+syntax), and change the active-row icon with `selector` (default `"> "`).
+
+```python
+from rich.text import Text
+
+choice = await Menu.select_async(
+    ["1", "2", "3"],
+    title=Text.from_markup("[bold]Hello World[/]"),
+    selection_prefix="[bold]Selected:[/] ",
+    selector="→ ",
+    selector_style="bold accent",
+    highlight_style="bold black on accent",
+)
+choices = await Menu.multi_select_async(
+    ["one", "two", "three"],
+    title="[bold]Pick many[/]",
+    selection_prefix="[bold]Selected:[/] ",
+    selector="› ",
+    show_title=False,
+    show_selection=True,
+)
+```
+
 Rich renderables are re-exported, so commands never import `rich` directly:
 
 ```python
