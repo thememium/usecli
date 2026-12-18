@@ -588,6 +588,7 @@ def _show_selection_summary(
     *,
     show_title: bool,
     show_selection: bool,
+    selection_prefix: str = "",
     title_style: str | None = None,
 ) -> None:
     """Print the retained title and selected items after the menu closes."""
@@ -600,7 +601,7 @@ def _show_selection_summary(
         else:
             lines.append(title)
     if show_selection:
-        lines.extend(str(item) for item in selection)
+        lines.extend(f"{selection_prefix}{item}" for item in selection)
     if not lines:
         return
     sys.stdout.write("\n".join(lines) + "\n")
@@ -681,6 +682,7 @@ def terminal_menu(
     accept_keys: tuple[str, ...] = ("enter",),
     show_title: bool = True,
     show_selection: bool = True,
+    selection_prefix: str = "",
 ) -> list[T]:
     """Display an interactive terminal menu.
 
@@ -709,6 +711,8 @@ def terminal_menu(
             to True.
         show_selection: If True, print the selected item or items after the
             menu closes. Defaults to True.
+        selection_prefix: Prefix printed before each selected item line.
+            Defaults to ``""``.
 
     Returns:
         List of selected items (empty if cancelled or nothing selected).
@@ -759,6 +763,7 @@ def terminal_menu(
         selection,
         show_title=show_title,
         show_selection=show_selection,
+        selection_prefix=selection_prefix,
         title_style=title_style,
     )
     return selection
@@ -783,6 +788,7 @@ async def terminal_menu_async(
     accept_keys: tuple[str, ...] = ("enter",),
     show_title: bool = True,
     show_selection: bool = True,
+    selection_prefix: str = "",
 ) -> list[T]:
     """Display an interactive terminal menu without blocking the event loop.
 
@@ -825,6 +831,7 @@ async def terminal_menu_async(
         selection,
         show_title=show_title,
         show_selection=show_selection,
+        selection_prefix=selection_prefix,
         title_style=title_style,
     )
     return selection

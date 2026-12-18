@@ -27,6 +27,7 @@ class Menu:
         *,
         show_title: bool = True,
         show_selection: bool = True,
+        selection_prefix: str = "",
     ) -> T | None:
         """Display a single-select menu.
 
@@ -36,6 +37,7 @@ class Menu:
             show_title: If True, print the title after the menu closes.
             show_selection: If True, print the selected item after the menu
                 closes.
+            selection_prefix: Prefix printed before the selected item line.
 
         Returns:
             The selected item, or None if the user cancelled.
@@ -56,6 +58,7 @@ class Menu:
             multi_select=False,
             show_title=show_title,
             show_selection=show_selection,
+            selection_prefix=selection_prefix,
         )
         return result[0] if result else None
 
@@ -66,6 +69,7 @@ class Menu:
         *,
         show_title: bool = True,
         show_selection: bool = True,
+        selection_prefix: str = "",
     ) -> T | None:
         """Async counterpart of :meth:`select`.
 
@@ -87,6 +91,7 @@ class Menu:
             multi_select=False,
             show_title=show_title,
             show_selection=show_selection,
+            selection_prefix=selection_prefix,
         )
         return result[0] if result else None
 
@@ -97,6 +102,7 @@ class Menu:
         *,
         show_title: bool = True,
         show_selection: bool = True,
+        selection_prefix: str = "",
     ) -> list[T]:
         """Display a multi-select menu.
 
@@ -106,6 +112,7 @@ class Menu:
             show_title: If True, print the title after the menu closes.
             show_selection: If True, print the selected items after the menu
                 closes.
+            selection_prefix: Prefix printed before each selected item line.
 
         Returns:
             List of selected items (empty if cancelled or nothing selected).
@@ -125,6 +132,7 @@ class Menu:
             multi_select=True,
             show_title=show_title,
             show_selection=show_selection,
+            selection_prefix=selection_prefix,
         )
 
     @staticmethod
@@ -134,6 +142,7 @@ class Menu:
         *,
         show_title: bool = True,
         show_selection: bool = True,
+        selection_prefix: str = "",
     ) -> list[T]:
         """Async counterpart of :meth:`multi_select`.
 
@@ -155,6 +164,7 @@ class Menu:
             multi_select=True,
             show_title=show_title,
             show_selection=show_selection,
+            selection_prefix=selection_prefix,
         )
 
 
