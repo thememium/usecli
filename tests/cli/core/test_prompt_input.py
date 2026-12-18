@@ -155,6 +155,57 @@ def test_edit_line_runs_in_thread_inside_event_loop(
     assert calls == [{"default": "prefill", "in_thread": True}]
 
 
+def test_prompt_input_async_uses_session_async(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stream = use_tty(monkeypatch)
+    messages: list[Any] = []
+
+    class FakeSession:
+        async def prompt_async(self, message: Any) -> str:
+            messages.append(message)
+            return "answer"
+
+    monkeypatch.setattr(prompt_input, "_session", FakeSession())
+    console = Console(file=stream)
+
+    assert (
+        asyncio.run(prompt_input.prompt_input_async(console, "[bold]Name[/bold]"))
+        == "answer"
+    )
+    assert "Name" in messages[0].value
+
+
+def test_prompt_input_async_falls_back_for_password() -> None:
+    calls: list[tuple[Any, dict[str, Any]]] = []
+
+    class FakeConsole:
+        def input(self, prompt: Any, **kwargs: Any) -> str:
+            calls.append((prompt, kwargs))
+            return "secret"
+
+    result = asyncio.run(
+        prompt_input.prompt_input_async(FakeConsole(), "Token", password=True)
+    )
+
+    assert result == "secret"
+    assert calls[0][1]["password"] is True
+
+
+def test_prompt_input_async_reads_supplied_stream() -> None:
+    console = Console(file=io.StringIO())
+    assert (
+        asyncio.run(
+            prompt_input.prompt_input_async(
+                console,
+                "Name",
+                stream=io.StringIO("value\n"),
+            )
+        )
+        == "value\n"
+    )
+
+
 def test_non_terminal_prompt_uses_rich_input(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
