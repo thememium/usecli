@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import sys
 import types
 from typing import Any, cast
@@ -459,6 +460,26 @@ def test_prompt_mask_uses_prompt_toolkit_password_processor() -> None:
     assert result == "secret"
     processors = session.calls[0]["input_processors"]
     assert processors[0].char == "#"
+
+
+def test_prompt_mask_runs_in_thread_inside_event_loop() -> None:
+    class _FakeSession:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, Any]] = []
+
+        def prompt(self, text: Any, **kwargs: Any) -> str:
+            self.calls.append({"text": text, **kwargs})
+            return "secret"
+
+    session = _FakeSession()
+    with patch("usecli.ui._get_masked_session", return_value=session):
+
+        async def ask() -> str | None:
+            return _ask_masked("Token", mask="#", default=None, show_default=True)
+
+        assert asyncio.run(ask()) == "secret"
+
+    assert session.calls[0]["in_thread"] is True
 
 
 def test_prompt_mask_returns_default_for_empty_input() -> None:
