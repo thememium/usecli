@@ -22,6 +22,7 @@ class TestMenuSelect:
             multi_select=False,
             show_title=True,
             show_selection=True,
+            selection_prefix="",
         )
 
     @patch("usecli.menu.terminal_menu", return_value=[])
@@ -36,6 +37,7 @@ class TestMenuSelect:
             title="Pick one",
             show_title=False,
             show_selection=False,
+            selection_prefix="Selected item: ",
         )
         mock_menu.assert_called_once_with(
             ["option_a"],
@@ -43,6 +45,7 @@ class TestMenuSelect:
             multi_select=False,
             show_title=False,
             show_selection=False,
+            selection_prefix="Selected item: ",
         )
 
     @patch("usecli.menu.is_json_mode", return_value=True)
@@ -62,6 +65,7 @@ class TestMenuMultiSelect:
             multi_select=True,
             show_title=True,
             show_selection=True,
+            selection_prefix="",
         )
 
     @patch("usecli.menu.terminal_menu", return_value=[])
@@ -89,6 +93,7 @@ class TestMenuAsync:
             multi_select=False,
             show_title=True,
             show_selection=True,
+            selection_prefix="",
         )
 
     @patch("usecli.menu.terminal_menu_async", new_callable=AsyncMock)
@@ -105,6 +110,7 @@ class TestMenuAsync:
                 title="Pick one",
                 show_title=False,
                 show_selection=False,
+                selection_prefix="Selected item: ",
             )
         )
         mock_menu.assert_awaited_once_with(
@@ -113,6 +119,7 @@ class TestMenuAsync:
             multi_select=False,
             show_title=False,
             show_selection=False,
+            selection_prefix="Selected item: ",
         )
 
     @patch("usecli.menu.is_json_mode", return_value=True)
@@ -133,6 +140,7 @@ class TestMenuAsync:
             multi_select=True,
             show_title=True,
             show_selection=True,
+            selection_prefix="",
         )
 
     @patch("usecli.menu.is_json_mode", return_value=True)

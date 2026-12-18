@@ -1419,6 +1419,26 @@ class TestSelectionSummary:
         terminal_menu(["one", "two", "three"], title="Pick many", multi_select=True)
         assert capsys.readouterr().out == "Pick many\none\nthree\n"
 
+    def test_selection_prefix_on_single_selection(self, capsys, monkeypatch):
+        self._menu(monkeypatch, 1)
+        terminal_menu(
+            ["one", "two"],
+            title="Hello World",
+            selection_prefix="Selected item: ",
+        )
+        assert capsys.readouterr().out == "Hello World\nSelected item: two\n"
+
+    def test_selection_prefix_applies_to_each_multi_selection_line(
+        self, capsys, monkeypatch
+    ):
+        self._menu(monkeypatch, (0, 2))
+        terminal_menu(
+            ["one", "two", "three"],
+            multi_select=True,
+            selection_prefix="Selected item: ",
+        )
+        assert capsys.readouterr().out == "Selected item: one\nSelected item: three\n"
+
     def test_hide_title(self, capsys, monkeypatch):
         self._menu(monkeypatch, 0)
         terminal_menu(["one", "two"], title="Hello World", show_title=False)
