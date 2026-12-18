@@ -109,6 +109,10 @@ def _is_disabled(console: Console, *, quiet: bool) -> bool:
     return is_json_mode() or is_quiet() or quiet or not console.is_interactive
 
 
+def _resolve_theme_style(style: StyleType) -> StyleType:
+    return resolve_style(style) if isinstance(style, str) else style
+
+
 class Spinner:
     """Indeterminate progress indicator for work with no known total.
 
@@ -161,9 +165,7 @@ class Spinner:
         self._task_id: TaskID | None = None
 
     def __enter__(self) -> Self:
-        spinner_style = (
-            resolve_style(self.style) if isinstance(self.style, str) else self.style
-        )
+        spinner_style = _resolve_theme_style(self.style)
         progress = Progress(
             SpinnerColumn(
                 spinner_name=self.spinner,
@@ -231,14 +233,27 @@ class ProgressBar:
         total: Number of steps expected.
         description: Label shown before the bar.
         quiet: Suppress rendering regardless of the terminal.
+        style: Style for the completed portion of the bar. Accepts the same
+            theme words as :class:`Spinner`, for example ``"green bold"``.
+        bar_style: Style for the unfilled portion of the bar.
+        description_style: Style for the description label.
+        finished_style: Style for the bar once complete.
+        percentage_style: Style for the percentage label.
 
     Attributes:
         total: Number of steps expected.
         description: Current label.
         completed: Steps recorded so far.
+        style: Style for the completed portion of the bar.
+        bar_style: Style for the unfilled portion of the bar.
+        description_style: Style for the description label.
+        finished_style: Style for the bar once complete.
+        percentage_style: Style for the percentage label.
 
     Example:
-        >>> with ProgressBar(total=len(items), description="Processing") as bar:
+        >>> with ProgressBar(
+        ...     total=len(items), description="Processing", style="green bold"
+        ... ) as bar:
         ...     for item in items:
         ...         process(item)
         ...         bar.advance()
@@ -253,10 +268,20 @@ class ProgressBar:
         description: str = "Working",
         *,
         quiet: bool = False,
+        style: StyleType = COLOR.PRIMARY,
+        bar_style: StyleType = COLOR.FOREGROUND_MUTED,
+        description_style: StyleType = COLOR.INFO,
+        finished_style: StyleType = COLOR.SUCCESS,
+        percentage_style: StyleType = COLOR.SUCCESS,
     ) -> None:
         self.total = total
         self.description = description
         self.quiet = quiet
+        self.style = style
+        self.bar_style = bar_style
+        self.description_style = description_style
+        self.finished_style = finished_style
+        self.percentage_style = percentage_style
         self.completed: float = 0
         self.console = Console(stderr=True)
         self._progress: Progress | None = None
@@ -266,17 +291,16 @@ class ProgressBar:
         progress = Progress(
             TextColumn(
                 "[progress.description]{task.description}",
-                style=COLOR.INFO,
+                style=_resolve_theme_style(self.description_style),
             ),
             BarColumn(
-                style=COLOR.FOREGROUND_MUTED,
-                complete_style=COLOR.PRIMARY,
-                finished_style=COLOR.SUCCESS,
+                style=_resolve_theme_style(self.bar_style),
+                complete_style=_resolve_theme_style(self.style),
+                finished_style=_resolve_theme_style(self.finished_style),
             ),
             TaskProgressColumn(
-                text_format=(
-                    f"[{COLOR.SUCCESS}]{{task.percentage:>3.0f}}%[/{COLOR.SUCCESS}]"
-                )
+                text_format="{task.percentage:>3.0f}%",
+                style=_resolve_theme_style(self.percentage_style),
             ),
             console=self.console,
             disable=_is_disabled(self.console, quiet=self.quiet),

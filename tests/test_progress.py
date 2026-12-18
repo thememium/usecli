@@ -250,6 +250,37 @@ def test_progress_bar_columns_use_active_theme_styles() -> None:
     assert COLOR.FOREGROUND_MUTED in column_configuration
 
 
+def test_progress_bar_accepts_theme_style_words() -> None:
+    progress_module = _progress_module()
+    console = _mock_console(interactive=True)
+    rich_progress = MagicMock()
+    rich_progress.add_task.return_value = 1
+
+    with (
+        patch.object(progress_module, "Console", return_value=console),
+        patch.object(
+            progress_module, "Progress", return_value=rich_progress
+        ) as progress_type,
+        progress_module.ProgressBar(
+            total=1,
+            description_style="cyan bold",
+            style="green bold",
+            bar_style="error dim",
+            finished_style="yellow",
+            percentage_style="magenta italic",
+        ),
+    ):
+        pass
+
+    columns = progress_type.call_args.args
+    column_configuration = repr([vars(column) for column in columns])
+    assert f"{COLOR.INFO} bold" in column_configuration
+    assert f"{COLOR.SUCCESS} bold" in column_configuration
+    assert f"{COLOR.ERROR} dim" in column_configuration
+    assert COLOR.WARNING in column_configuration
+    assert f"{COLOR.ACCENT} italic" in column_configuration
+
+
 def test_spinner_accepts_custom_style_and_name() -> None:
     progress_module = _progress_module()
     console = _mock_console(interactive=True)
