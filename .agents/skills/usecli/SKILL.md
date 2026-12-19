@@ -174,16 +174,18 @@ name = Prompt.ask("Name", default="world")
 port = Prompt.ask("Port", type="int", default=8000)
 mode = Prompt.ask("Mode", choices=["dev", "prod"], default="dev")
 if Confirm.ask("Continue?"):
-    choice = Menu.select(["alpha", "beta", "gamma"], title="Pick one")
-    choices = Menu.multi_select(["one", "two", "three"], title="Pick many")
+    choice = Menu.select(["alpha", "beta", "gamma"], title="Pick one", default="alpha")
+    choices = Menu.multi_select(
+        ["one", "two", "three"], title="Pick many", default=["one"]
+    )
     console.print(f"{name=} {port=} {mode=} {choice=} {choices=}")
 ```
 
-`Prompt.ask(type=...)` accepts `"string"`, `"int"`, or `"float"`. Use `password=True` or `mask="*"` for secrets. Single-key prompts and menus should not be used in JSON mode; usecli raises `NonInteractiveError` and prompts resolve their declared defaults where possible.
+`Prompt.ask(type=...)` accepts `"string"`, `"int"`, or `"float"`. Use `password=True` or `mask="*"` for secrets. Single-key prompts and menus should not be used in JSON mode; usecli raises `NonInteractiveError` unless a default is supplied, in which case prompts and menus resolve their declared defaults.
 
 In async code use `await Prompt.ask_async(...)`, `await Confirm.ask_async(...)`, `await Menu.select_async(...)`, and `await Menu.multi_select_async(...)` with the same arguments. Menus keep the title and selected item(s) printed after they close; pass `show_title=False` and/or `show_selection=False` to hide either, and `selection_prefix` to prefix each selected item line; both accept Rich markup, Rich `Text`/renderables, or inline ANSI. Rich `Live`, `Status`, and `Progress` support `async with`; `Prompt`/`Confirm` from `usecli.rich` expose `ask_async`; `track_async` and `Progress.track_async` iterate sync or async iterables. Pure renderables such as `Markdown`, `Syntax`, `Table`, and `Tree` are synchronous and work unchanged inside async code.
 
-All four menu methods (sync/async single/multi) accept `show_title`, `show_selection`, `selection_prefix`, styled `title`/prefix values (Rich markup, Rich `Text`/renderables, inline ANSI), `selector` (active-row icon string, default `"> "`), `selector_style`, and `highlight_style` (theme color words or Rich style syntax):
+All four menu methods (sync/async single/multi) accept `default`, `show_title`, `show_selection`, `selection_prefix`, styled `title`/prefix values (Rich markup, Rich `Text`/renderables, inline ANSI), `selector` (active-row icon string, default `"> "`), `selector_style`, and `highlight_style` (theme color words or Rich style syntax). `default` starts the matching item highlighted (single-select) or checked (multi-select), resolves the menu in JSON mode without reading stdin, and is the fallback on cancel. Single-select takes one value (`str`, `int`, etc.); multi-select takes one value or a list of values, and a single-item default is returned as a one-item list:
 
 ```python
 from rich.text import Text
@@ -192,6 +194,7 @@ from usecli import Menu
 choice = await Menu.select_async(
     ["1", "2", "3"],
     title=Text.from_markup("[bold]Hello World[/]"),
+    default="1",
     selection_prefix="[bold]Selected:[/] ",
     selector="→ ",
     selector_style="bold accent",
@@ -200,6 +203,7 @@ choice = await Menu.select_async(
 choices = await Menu.multi_select_async(
     ["one", "two", "three"],
     title="[bold]Pick many[/]",
+    default=["one", "two"],
     selection_prefix="[bold]Selected:[/] ",
     selector="› ",
     show_title=False,
@@ -382,4 +386,4 @@ usecli upgrade --help
 - `--check` — Only check for updates; do not install anything.
 - `--force` — Upgrade even when already up to date and skip the confirmation prompt.
 
-<!-- usecli-skill: name=usecli hash=5c99c302a1347ef726834a8f7b47d3417d9e613aca30303ab6b98d76dd6e96b3 -->
+<!-- usecli-skill: name=usecli hash=4c3563bce92a8d98a25cde63229ddbb4b065c3872f90058c57b303c84bac33d4 -->
