@@ -225,6 +225,63 @@ class TestMenuAsync:
             asyncio.run(Menu.multi_select_async(["a"]))
 
 
+class TestMenuDefaults:
+    @patch("usecli.menu.is_json_mode", return_value=True)
+    def test_select_returns_default_in_json_mode(self, mock_json):
+        assert Menu.select(["a", "b"], default="b") == "b"
+
+    @patch("usecli.menu.is_json_mode", return_value=True)
+    def test_select_async_returns_default_in_json_mode(self, mock_json):
+        assert asyncio.run(Menu.select_async(["a", "b"], default=2)) == 2
+
+    @patch("usecli.menu.is_json_mode", return_value=True)
+    def test_multi_select_returns_single_default_as_list_in_json_mode(self, mock_json):
+        assert Menu.multi_select(["a", "b"], default="b") == ["b"]
+
+    @patch("usecli.menu.is_json_mode", return_value=True)
+    def test_multi_select_returns_list_default_in_json_mode(self, mock_json):
+        assert Menu.multi_select(["a", "b"], default=["a", "b"]) == ["a", "b"]
+
+    @patch("usecli.menu.is_json_mode", return_value=True)
+    def test_multi_select_async_returns_list_default_in_json_mode(self, mock_json):
+        assert asyncio.run(Menu.multi_select_async(["a", "b"], default=1)) == [1]
+
+    @patch("usecli.menu.terminal_menu", return_value=[])
+    def test_select_cancel_returns_default(self, mock_menu):
+        assert Menu.select(["a", "b"], default="b") == "b"
+        assert mock_menu.call_args.kwargs["default"] == "b"
+
+    @patch("usecli.menu.terminal_menu", return_value=[])
+    def test_multi_select_cancel_returns_default_list(self, mock_menu):
+        assert Menu.multi_select(["a", "b"], default="a") == ["a"]
+        assert mock_menu.call_args.kwargs["default"] == "a"
+
+    @patch("usecli.menu.terminal_menu_async", new_callable=AsyncMock)
+    def test_select_async_cancel_returns_default(self, mock_menu):
+        mock_menu.return_value = []
+        assert asyncio.run(Menu.select_async(["a", "b"], default="b")) == "b"
+
+    @patch("usecli.menu.terminal_menu_async", new_callable=AsyncMock)
+    def test_defaults_are_forwarded_async(self, mock_menu):
+        mock_menu.return_value = []
+        assert asyncio.run(Menu.multi_select_async(["a", "b"], default=["a"])) == ["a"]
+        assert mock_menu.await_args.kwargs["default"] == ["a"]
+
+    @patch("usecli.menu.terminal_menu_async", new_callable=AsyncMock)
+    def test_explicit_empty_multi_selection_does_not_use_default_async(self, mock_menu):
+        from usecli.cli.utils.interactive.terminal_menu import MenuSelection
+
+        mock_menu.return_value = MenuSelection()
+        assert asyncio.run(Menu.multi_select_async(["a", "b"], default=["a"])) == []
+
+    @patch("usecli.menu.terminal_menu", return_value=[])
+    def test_explicit_empty_multi_selection_does_not_use_default(self, mock_menu):
+        from usecli.cli.utils.interactive.terminal_menu import MenuSelection
+
+        mock_menu.return_value = MenuSelection()
+        assert Menu.multi_select(["a", "b"], default=["a"]) == []
+
+
 def test_menu_forwards_styled_text_objects():
     from rich.text import Text
 
@@ -256,6 +313,7 @@ def test_sync_and_async_forward_identical_options(method_name):
         async_menu.return_value = ["a"]
         kwargs = {
             "title": "Pick one",
+            "default": "a",
             "show_title": False,
             "show_selection": False,
             "selection_prefix": "Selected: ",

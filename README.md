@@ -197,7 +197,7 @@ Failures preserve a non-zero exit status and use a stable error envelope:
 {"ok":false,"error":{"type":"UsageError","message":"No such command","code":2}}
 ```
 
-In JSON mode, stdout is reserved for that document. Human-facing output, including `console.print()` and ordinary `print()`, is routed to stderr. Prompts and confirmations resolve their declared defaults without reading stdin. A prompt without a default, menus, and `--interactive` fail immediately with a structured `NonInteractiveError` instead of blocking.
+In JSON mode, stdout is reserved for that document. Human-facing output, including `console.print()` and ordinary `print()`, is routed to stderr. Prompts, confirmations, and menus resolve their declared defaults without reading stdin. A prompt or menu without a default, and `--interactive`, fail immediately with a structured `NonInteractiveError` instead of blocking.
 
 The existing fields `ok`, `data`, `error`, `error.type`, `error.message`, and `error.code` keep their names and types across compatible releases. New fields may be added.
 
@@ -214,7 +214,7 @@ token = Prompt.ask("API token", password=True)
 masked = Prompt.ask("PIN", mask="*")
 mode = Prompt.ask("Mode [a/b/c]", choices=["a", "b", "c"], single_key=True)
 ok = Confirm.ask("Continue?", single_key=True)
-choice = Menu.select(["A", "B", "C"])
+choice = Menu.select(["A", "B", "C"], default="A")
 ```
 
 `Prompt.ask(type=...)` parses `"string"` (default), `"int"`, or `"float"`.
@@ -243,7 +243,12 @@ choices = await Menu.multi_select_async(["one", "two", "three"])
 `usecli.rich` also expose `ask_async`.
 
 All four menu methods (`Menu.select`, `Menu.select_async`, `Menu.multi_select`,
-`Menu.multi_select_async`) accept the same options. Menus keep the title and
+`Menu.multi_select_async`) accept the same options. Pass `default` to start an
+interactive menu with that item highlighted or checked, to return the default
+in JSON mode without reading stdin, and to fall back to it when the menu is
+cancelled. Single-select accepts one value (`str`, `int`, etc.); multi-select
+accepts one value or a list of values, and a single-item default is returned as
+a one-item list. Menus keep the title and
 selected item(s) printed after they close; pass `show_title=False` and/or
 `show_selection=False` to hide either, and `selection_prefix` to label each
 selected line. `title` and `selection_prefix` accept Rich markup (including
@@ -257,6 +262,7 @@ from rich.text import Text
 choice = await Menu.select_async(
     ["1", "2", "3"],
     title=Text.from_markup("[bold]Hello World[/]"),
+    default="1",
     selection_prefix="[bold]Selected:[/] ",
     selector="→ ",
     selector_style="bold accent",
@@ -265,6 +271,7 @@ choice = await Menu.select_async(
 choices = await Menu.multi_select_async(
     ["one", "two", "three"],
     title="[bold]Pick many[/]",
+    default=["one", "two"],
     selection_prefix="[bold]Selected:[/] ",
     selector="› ",
     show_title=False,

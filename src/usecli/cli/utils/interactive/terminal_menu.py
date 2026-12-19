@@ -11,7 +11,7 @@ import shutil
 import signal as _signal
 import sys
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, MutableMapping
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 import simple_term_menu
@@ -30,11 +30,47 @@ class MenuSelection(list[T]):
 
     ``accept_key`` mirrors ``simple_term_menu.TerminalMenu.chosen_accept_key``
     so callers can distinguish Enter from an extra accept key such as Tab.
-    Subclassing ``list`` keeps the existing list-return contract for callers
-    that only care about the selection.
+    ``cancelled`` distinguishes an aborted menu from an explicit empty
+    multi-select (pressing Enter with no checked entries). Subclassing ``list``
+    keeps the existing list-return contract for callers that only care about
+    the selection.
     """
 
     accept_key: str | None = None
+    cancelled: bool = False
+
+
+def _normalize_default_values(
+    default: object,
+    *,
+    multi_select: bool,
+) -> list[Any] | None:
+    """Normalize a menu default to a list of selected values."""
+    if default is None:
+        return None
+    if multi_select and isinstance(default, (list, tuple)):
+        return list(default)
+    return [default]
+
+
+def _default_indices(
+    options: list[T],
+    default: T | list[T] | None,
+    *,
+    multi_select: bool,
+) -> list[int]:
+    """Resolve default values to indices in ``options``."""
+    values = _normalize_default_values(default, multi_select=multi_select)
+    if values is None:
+        return []
+    indices: list[int] = []
+    for value in values:
+        for index, option in enumerate(options):
+            if option == value:
+                if index not in indices:
+                    indices.append(index)
+                break
+    return indices
 
 
 _PATCHED_SEARCH_LEN = False
@@ -345,9 +381,16 @@ def _custom_style_name(style: str) -> str:
     ansi = _style_to_ansi(style)
     _CUSTOM_STYLE_NAMES[style] = name
     _CUSTOM_STYLE_CODES[name] = ansi
-    TerminalMenu._codename_to_capname.setdefault(name, "")
-    if TerminalMenu._codename_to_terminal_code is not None:
-        TerminalMenu._codename_to_terminal_code[name] = ansi
+    codename_to_capname = getattr(TerminalMenu, "_codename_to_capname", None)
+    if isinstance(codename_to_capname, MutableMapping):
+        codename_to_capname.setdefault(name, "")
+    codename_to_terminal_code = getattr(
+        TerminalMenu,
+        "_codename_to_terminal_code",
+        None,
+    )
+    if isinstance(codename_to_terminal_code, MutableMapping):
+        codename_to_terminal_code[name] = ansi
     return name
 
 
@@ -503,12 +546,18 @@ def _build_menu(
     highlight_style: str | None = None,
     selector_style: str | None = None,
     selector: str = "> ",
+    default: T | list[T] | None = None,
     entry_renderer: Callable[[str], str] | None = None,
     clear_screen: bool | None = None,
     clear_menu_on_exit: bool | None = None,
     accept_keys: tuple[str, ...] = ("enter",),
 ) -> Any:
     display_options = [str(opt) for opt in options]
+    default_indices = _default_indices(
+        options,
+        default,
+        multi_select=multi_select,
+    )
 
     preview_command_value = preview_command
     preview_size_value = 0.25
@@ -568,6 +617,11 @@ def _build_menu(
     )
 
     terminal_menu_class = cast(Any, TerminalMenu)
+    default_kwargs: dict[str, Any] = {}
+    if default is not None:
+        default_kwargs["cursor_index"] = default_indices[0] if default_indices else None
+        if multi_select:
+            default_kwargs["preselected_entries"] = default_indices
     menu = terminal_menu_class(
         display_options,
         title=title,
@@ -590,6 +644,7 @@ def _build_menu(
         clear_screen=clear_screen_value,
         clear_menu_on_exit=clear_menu_on_exit_value,
         accept_keys=accept_keys,
+        **default_kwargs,
     )
 
     if vim_search:
@@ -621,6 +676,7 @@ def _collect_selection(
 ) -> MenuSelection[T]:
     selection: MenuSelection[T] = MenuSelection()
     selection.accept_key = getattr(menu, "chosen_accept_key", None)
+    selection.cancelled = result is None
 
     # Handle different return types from TerminalMenu
     if result is None:
@@ -706,6 +762,7 @@ def _prepare_terminal_menu(
     highlight_style: str | None,
     selector_style: str | None,
     selector: str,
+    default: T | list[T] | None,
     entry_renderer: Callable[[str], str] | None,
     clear_screen: bool | None,
     clear_menu_on_exit: bool | None,
@@ -728,6 +785,7 @@ def _prepare_terminal_menu(
         highlight_style=highlight_style,
         selector_style=selector_style,
         selector=selector,
+        default=default,
         entry_renderer=entry_renderer,
         clear_screen=clear_screen,
         clear_menu_on_exit=clear_menu_on_exit,
@@ -747,6 +805,7 @@ def _finalize_terminal_menu(
     show_selection: bool,
     selection_prefix: RenderableType,
     title_style: str | None,
+    default: T | list[T] | None = None,
 ) -> MenuSelection[T]:
     """Collect the selection and print any requested summary lines."""
     selection = _collect_selection(
@@ -763,6 +822,14 @@ def _finalize_terminal_menu(
         selection_prefix=_render_styled_text(selection_prefix),
         title_style=title_style,
     )
+    if not selection and result is None and default is not None:
+        default_values = _normalize_default_values(
+            default,
+            multi_select=multi_select,
+        )
+        if default_values:
+            selection.extend(cast(list[T], default_values))
+            selection.cancelled = False
     return selection
 
 
@@ -837,6 +904,7 @@ def terminal_menu(
     highlight_style: str | None = None,
     selector_style: str | None = None,
     selector: str = "> ",
+    default: T | list[T] | None = None,
     entry_renderer: Callable[[str], str] | None = None,
     clear_screen: bool | None = None,
     clear_menu_on_exit: bool | None = None,
@@ -872,6 +940,12 @@ def terminal_menu(
             theme primary color.
         selector: String shown as the active-row selector icon. Defaults to
             ``"> "``; pass ``""`` to hide it.
+        default: Optional default selection. Single-select accepts one value
+            (``str``, ``int``, etc.) and starts with it highlighted; multi-select
+            accepts one value or a list of values, starts with them checked, and
+            returns a single-item default as a one-item list. In JSON mode it is
+            returned without opening the menu; when the menu is cancelled it is
+            returned as the fallback.
         entry_renderer: Optional callable that styles a menu entry for display.
             It is skipped for the active row and while a search is active.
         accept_keys: Keys that accept the menu. Defaults to ``("enter",)``;
@@ -901,9 +975,19 @@ def terminal_menu(
         >>> print(f"You chose: {choices}")
     """
     if is_json_mode():
+        default_values = _normalize_default_values(
+            default,
+            multi_select=multi_select,
+        )
+        if default_values is not None:
+            return default_values
         raise NonInteractiveError("Interactive menu is unavailable in JSON mode")
     if not options:
-        return []
+        default_values = _normalize_default_values(
+            default,
+            multi_select=multi_select,
+        )
+        return default_values if default_values is not None else []
 
     menu, display_title = _prepare_terminal_menu(
         options,
@@ -920,6 +1004,7 @@ def terminal_menu(
         highlight_style=highlight_style,
         selector_style=selector_style,
         selector=selector,
+        default=default,
         entry_renderer=entry_renderer,
         clear_screen=clear_screen,
         clear_menu_on_exit=clear_menu_on_exit,
@@ -936,6 +1021,7 @@ def terminal_menu(
         show_selection=show_selection,
         selection_prefix=selection_prefix,
         title_style=title_style,
+        default=default,
     )
 
 
@@ -955,6 +1041,7 @@ async def terminal_menu_async(
     highlight_style: str | None = None,
     selector_style: str | None = None,
     selector: str = "> ",
+    default: T | list[T] | None = None,
     entry_renderer: Callable[[str], str] | None = None,
     clear_screen: bool | None = None,
     clear_menu_on_exit: bool | None = None,
@@ -971,9 +1058,19 @@ async def terminal_menu_async(
     task unwinds the menu and restores the terminal.
     """
     if is_json_mode():
+        default_values = _normalize_default_values(
+            default,
+            multi_select=multi_select,
+        )
+        if default_values is not None:
+            return default_values
         raise NonInteractiveError("Interactive menu is unavailable in JSON mode")
     if not options:
-        return []
+        default_values = _normalize_default_values(
+            default,
+            multi_select=multi_select,
+        )
+        return default_values if default_values is not None else []
 
     menu, display_title = _prepare_terminal_menu(
         options,
@@ -990,6 +1087,7 @@ async def terminal_menu_async(
         highlight_style=highlight_style,
         selector_style=selector_style,
         selector=selector,
+        default=default,
         entry_renderer=entry_renderer,
         clear_screen=clear_screen,
         clear_menu_on_exit=clear_menu_on_exit,
@@ -1006,4 +1104,5 @@ async def terminal_menu_async(
         show_selection=show_selection,
         selection_prefix=selection_prefix,
         title_style=title_style,
+        default=default,
     )
