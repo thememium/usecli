@@ -329,6 +329,20 @@ class TestTerminalMenuMenuConfiguration:
         first = tm._custom_style_name("#112233")
         assert tm._custom_style_name("#112233") == first
 
+    def test_custom_style_name_updates_terminal_code_map(self, monkeypatch):
+        monkeypatch.setattr(tm, "_CUSTOM_STYLE_NAMES", {})
+        monkeypatch.setattr(tm, "_CUSTOM_STYLE_CODES", {})
+        code_map: dict[str, str] = {}
+        monkeypatch.setattr(
+            tm.TerminalMenu,
+            "_codename_to_terminal_code",
+            code_map,
+        )
+
+        name = tm._custom_style_name("#010203")
+
+        assert code_map == {name: "\x1b[38;2;1;2;3m"}
+
     @patch("usecli.cli.utils.interactive.terminal_menu.TerminalMenu")
     def test_multi_select_options_configuration(self, mock_menu_class):
         """Test multi select specific options are set correctly."""
@@ -1754,3 +1768,117 @@ class TestSyncAsyncParity:
             kwargs=kwargs,
         )
         assert sync == async_
+
+
+class TestTerminalMenuDefaults:
+    @patch("usecli.cli.utils.interactive.terminal_menu.TerminalMenu")
+    def test_single_default_sets_cursor_index(self, mock_menu_class):
+        mock_menu_instance = Mock()
+        mock_menu_instance.show.return_value = 1
+        mock_menu_instance.chosen_accept_key = None
+        mock_menu_class.return_value = mock_menu_instance
+
+        result = terminal_menu(["A", "B", "C"], default="B")
+
+        assert result == ["B"]
+        call_kwargs = mock_menu_class.call_args.kwargs
+        assert call_kwargs["cursor_index"] == 1
+        assert "preselected_entries" not in call_kwargs
+
+    @patch("usecli.cli.utils.interactive.terminal_menu.TerminalMenu")
+    def test_multi_default_accepts_single_value(self, mock_menu_class):
+        mock_menu_instance = Mock()
+        mock_menu_instance.show.return_value = (0,)
+        mock_menu_instance.chosen_accept_key = None
+        mock_menu_class.return_value = mock_menu_instance
+
+        terminal_menu([10, 20, 30], multi_select=True, default=20)
+
+        call_kwargs = mock_menu_class.call_args.kwargs
+        assert call_kwargs["cursor_index"] == 1
+        assert call_kwargs["preselected_entries"] == [1]
+
+    @patch("usecli.cli.utils.interactive.terminal_menu.TerminalMenu")
+    def test_multi_default_accepts_list(self, mock_menu_class):
+        mock_menu_instance = Mock()
+        mock_menu_instance.show.return_value = (0, 2)
+        mock_menu_instance.chosen_accept_key = None
+        mock_menu_class.return_value = mock_menu_instance
+
+        terminal_menu(["A", "B", "C"], multi_select=True, default=["A", "C"])
+
+        call_kwargs = mock_menu_class.call_args.kwargs
+        assert call_kwargs["cursor_index"] == 0
+        assert call_kwargs["preselected_entries"] == [0, 2]
+
+    @patch(
+        "usecli.cli.utils.interactive.terminal_menu.is_json_mode",
+        return_value=True,
+    )
+    def test_json_mode_returns_defaults_without_opening_menu(self, mock_json):
+        assert terminal_menu(["A", "B"], default="B") == ["B"]
+        assert terminal_menu([1, 2], multi_select=True, default=1) == [1]
+        assert terminal_menu([1, 2], multi_select=True, default=[1, 2]) == [1, 2]
+
+    def test_empty_options_with_default_returns_default(self):
+        assert terminal_menu([], default="fallback") == ["fallback"]
+        assert terminal_menu([], multi_select=True, default="a") == ["a"]
+
+    @patch(
+        "usecli.cli.utils.interactive.terminal_menu.is_json_mode",
+        return_value=True,
+    )
+    def test_async_json_mode_returns_default(self, mock_json):
+        result = asyncio.run(
+            tm.terminal_menu_async(["A", "B"], multi_select=True, default="B")
+        )
+        assert result == ["B"]
+
+    @patch("usecli.cli.utils.interactive.terminal_menu.TerminalMenu")
+    def test_cancelled_select_uses_default(self, mock_menu_class):
+        mock_menu_instance = Mock()
+        mock_menu_instance.show.return_value = None
+        mock_menu_instance.chosen_accept_key = None
+        mock_menu_class.return_value = mock_menu_instance
+
+        result = terminal_menu(["A", "B"], default="B")
+
+        assert result == ["B"]
+        assert getattr(result, "cancelled", None) is False
+
+    @patch("usecli.cli.utils.interactive.terminal_menu.TerminalMenu")
+    def test_cancelled_multi_uses_default(self, mock_menu_class):
+        mock_menu_instance = Mock()
+        mock_menu_instance.show.return_value = None
+        mock_menu_instance.chosen_accept_key = None
+        mock_menu_class.return_value = mock_menu_instance
+
+        result = terminal_menu(["A", "B"], multi_select=True, default=["A", "B"])
+
+        assert result == ["A", "B"]
+
+    @patch("usecli.cli.utils.interactive.terminal_menu.TerminalMenu")
+    def test_explicit_empty_multi_ignores_default(self, mock_menu_class):
+        mock_menu_instance = Mock()
+        mock_menu_instance.show.return_value = ()
+        mock_menu_instance.chosen_accept_key = None
+        mock_menu_class.return_value = mock_menu_instance
+
+        result = terminal_menu(["A", "B"], multi_select=True, default=["A"])
+
+        assert result == []
+        assert getattr(result, "cancelled", None) is False
+
+    @patch("usecli.cli.utils.interactive.terminal_menu.TerminalMenu")
+    def test_async_uses_default_and_preselection(self, mock_menu_class):
+        mock_menu_instance = Mock()
+        mock_menu_instance.show.return_value = None
+        mock_menu_instance.chosen_accept_key = None
+        mock_menu_class.return_value = mock_menu_instance
+
+        result = asyncio.run(
+            tm.terminal_menu_async(["A", "B"], multi_select=True, default="B")
+        )
+
+        assert result == ["B"]
+        assert mock_menu_class.call_args.kwargs["preselected_entries"] == [1]
