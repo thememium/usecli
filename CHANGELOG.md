@@ -1,6 +1,18 @@
 # Changelog
 
 
+## v0.2.16
+
+[compare changes](https://github.com/thememium/usecli/compare/v0.2.15...v0.2.16)
+
+### 🚀 Enhancements
+
+- **menu:** Add default selection support ([#25](https://github.com/thememium/usecli/pull/25))
+
+### ❤️ Contributors
+
+- Edward Boswell ([@thememium](https://github.com/thememium))
+
 ## v0.2.15
 
 [compare changes](https://github.com/thememium/usecli/compare/v0.2.14...v0.2.15)
